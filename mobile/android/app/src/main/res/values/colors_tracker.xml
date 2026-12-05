@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="tracker_bg">#0B0B16</color>
+    <color name="tracker_panel">#16162A</color>
+    <color name="tracker_track">#26263F</color>
+    <color name="tracker_orange">#FF9F1C</color>
+    <color name="tracker_teal">#2DD4BF</color>
+    <color name="tracker_ink">#F4F1FF</color>
+    <color name="tracker_muted">#9A97B8</color>
 </resources>

@@ -547,3 +547,29 @@ h2.sec .pxi,summary.sec .pxi,h3.sub .pxi{vertical-align:-1px;margin-right:2px}
 .h-row:not(:disabled):hover{transform:translateX(3px)}
 .h-left-k svg,.h-left.caught svg{vertical-align:-1px}
 @media (prefers-reduced-motion: reduce){.h-left,#view.enter .h-group,#view.enter .h-group .h-row{animation:none}}
+
+/* ---------- 128bit family apps, release alerts, calendar export (family-ui.js) ---------- */
+.fam-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.fam-card{background:var(--panel);border:3px solid var(--line);border-top-color:var(--c);padding:14px;box-shadow:5px 5px 0 var(--shadow)}
+.fam-head{display:flex;align-items:center;gap:10px;font-family:var(--px);font-size:10px;letter-spacing:1px;color:var(--c);margin-bottom:12px}
+.fam-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fam-when{font-family:var(--px);font-size:7px;color:var(--muted);letter-spacing:1px;margin-bottom:8px}
+.fam-row{font-size:12px;color:var(--muted);line-height:1.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fam-row b{font-family:var(--px);font-size:11px;color:var(--ink)}
+.fam-extra{display:flex;align-items:center;gap:6px;margin-top:10px;padding-top:10px;border-top:2px dashed var(--line);font-size:12px;color:var(--muted)}
+.new-strip{display:flex;gap:10px;align-items:flex-start;background:var(--panel);border:3px solid var(--orange);box-shadow:5px 5px 0 var(--shadow);padding:10px;margin:4px 0 18px}
+.new-tag{flex:none;background:var(--orange);color:#201100;font-size:8px;padding:5px 6px;animation:new-blink 1.2s steps(2) infinite}
+@keyframes new-blink{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.new-tag{animation:none}}
+.new-list{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.new-item{display:flex;align-items:center;gap:6px}
+.new-open{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:none;border:0;text-align:left;cursor:pointer;font-size:13px;line-height:1.35;padding:2px 0}
+.new-open>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.new-open:hover b{color:var(--orange)}
+.new-x{flex:none;background:none;border:2px solid var(--line);color:var(--muted);width:26px;height:26px;cursor:pointer;font-size:11px}
+.new-x:hover{color:var(--ink);border-color:var(--ink)}
+.ics-row{margin-top:14px}
+.ics-row .btn{white-space:normal;text-align:left;line-height:1.6}
+.ics-help{font-size:12px;line-height:1.6;margin-top:10px;overflow-wrap:anywhere}
+.alert-toggle{display:flex;gap:12px;align-items:flex-start;background:var(--panel);border:3px solid var(--line);padding:12px;cursor:pointer;font-size:13px;line-height:1.5}
+.alert-toggle input{width:20px;height:20px;accent-color:var(--orange);flex:none;margin-top:2px}

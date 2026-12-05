@@ -176,3 +176,34 @@ test('steps: Fit and Health Connect fill the Steps tracker once (the higher coun
   applyHealth(ctx, { days: [{ day: toDay(), steps: 12000 }] });
   assert.equal(getTracker(ctx, steps.id).today.total, 12000, 'the higher count wins');
 });
+
+test('family apps: bitrecipe → 128bitrecipe, readable titles that never crash', async () => {
+  const { fromFamily } = await import('../src/integrations/family-account.js');
+  const { familySource, titleFor, canonicalSource } = await import('../src/integrations/family-titles.js');
+  assert.equal(familySource('bitrecipe'), '128bitrecipe');
+  assert.equal(familySource('bitschool'), '128bitschool');
+  assert.equal(familySource('play'), '128bitplay');
+  assert.equal(familySource('128bitfit'), '128bitfit');
+  assert.equal(familySource('custom'), 'custom');
+  assert.equal(familySource('bad app!'), 'custom');
+  assert.equal(canonicalSource('128bitbitmeds'), '128bitmeds');
+  const ev = fromFamily({ id: 1, app: 'bitrecipe', type: 'recipe.cooked', at: 1, data: { recipe: 'Ramen' } });
+  assert.equal(ev.source, '128bitrecipe');
+  assert.equal(ev.title, '🍳 Cooked Ramen');
+  assert.equal(titleFor('xp.earned', { xp: 25, reason: 'Cooked Ramen' }), '⭐ +25 XP · Cooked Ramen');
+  assert.equal(titleFor('badge.unlocked', { badge: { name: 'Sous chef' } }), '🏅 Badge: Sous chef');
+  assert.equal(titleFor('level.up', { level: 4 }), '⬆️ Level 4');
+  assert.equal(titleFor('reading.session', { book: 'Matilda', minutes: 15, child: 'Ava' }), '📖 Read Matilda (Ava) · 15 min');
+  assert.equal(titleFor('worksheet.done', { subject: 'Fractions', score: 9, total: 10 }), '✏️ Worksheet: Fractions · 9/10');
+  assert.equal(titleFor('placement.done', { subject: 'Math', level: 'Grade 3' }), '🎯 Placement: Math · Grade 3');
+  assert.equal(titleFor('event.created', { title: 'Dentist', start: '2026-12-09T10:00:00Z' }), '📅 Dentist · 2026-12-09');
+  assert.equal(titleFor('med.taken', { name: 'Vitamin D', dose: '1000 IU' }), '💊 Took Vitamin D · 1000 IU');
+  // Missing or odd fields: still a line.
+  for (const t of ['xp.earned', 'recipe.scraped', 'recipe.saved', 'badge.unlocked', 'level.up', 'recipe.cooked', 'reading.session', 'worksheet.done', 'placement.done', 'event.created', 'med.taken']) {
+    for (const d of [{}, null, { title: 42 }, { recipe: [] }, { minutes: 'x' }]) {
+      const s = titleFor(t, d);
+      assert.equal(typeof s, 'string', `${t} ${JSON.stringify(d)}`);
+      assert.ok(!/undefined|null|NaN|\[object/.test(s), s);
+    }
+  }
+});

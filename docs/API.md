@@ -83,7 +83,7 @@ can still set any status.
 
 Every event lands on the timeline. Habit trackers can also auto-log from events by
 listing event types in `listens`. The **Workout** preset listens to `workout.logged`
-and **Play time** listens to `game.session`. Logged value: `1` for check and scale
+and **Play time** listens to `game.session`, **Meds** to `med.taken` (128bitmeds). Logged value: `1` for check and scale
 trackers, otherwise `data.minutes ?? data.value ?? 1`.
 
 ## Reading (scope `read`)
@@ -162,6 +162,11 @@ The Android app uses these endpoints. Other apps don't need them.
 | POST | `/imports` | `{ text, filename, profile? }`: a Goodreads / StoryGraph / Letterboxd CSV or MyAnimeList XML → `{ format, added, updated, trophies }`. Also Netflix, Prime Video, YouTube, GOG Galaxy and Epic/Heroic files (`docs/WATCH-AND-PLAY.md`); a file with several profiles answers 400 `{ code: "pick_profile", profiles }`: send it again with `profile` |
 | POST | `/items/:id/hltb` | HowLongToBeat for a game: `{ hltb: { main, extra, completionist }, hours_left }` (hours; cached 30 days; `null` when unknown, never an error) |
 | GET | `/calendar` | coming up: `[{ kind: episode\|release, date, title, detail, item_id }]` (`?refresh=1` skips the 6 h cache) |
+| GET | `/calendar.ics` | the same as an iCalendar feed (`text/calendar`): one all-day event per episode / release, stable UIDs, summaries like `📺 Severance S2 E3`. Calendar apps can't send headers, so on the server a key also works in the URL: subscribe Google Calendar (Other calendars → From URL) to `https://<your tracker>/api/v1/calendar.ics?key=tb128_…` with a **read-only** key (the server must be reachable from the internet) |
+| GET | `/alerts` | release alerts: `{ settings: { release }, enabled, alerts: [{ key, kind: episode\|book, type, title, detail, date, item_id, soon, seen }] }`: new episodes (within a week) of shows/anime you watch, and the next books (within 90 days) of series you read, after the furthest one you finished |
+| POST | `/alerts/seen` | `{ keys: [...] }` dismisses alerts from Home's NEW strip (scope `write`) |
+| PUT | `/alerts/settings` | `{ release: false }` turns release alerts off (scope `write`) |
+| GET | `/events/sources` | which apps have posted: `[{ source, n }]` (the timeline's app chips) |
 | GET | `/trophies` | `{ trophies, counts, kinds }`. Items that earn one return `new_trophy`; a `trophy.earned` event is emitted |
 
 ## Game platforms and data services (scope `write`)

@@ -10,7 +10,7 @@ export const PRESETS = {
   sleep:   { name: 'Sleep',    icon: '🌙', color: '#a78bfa', kind: 'duration', target: 480, unit: 'min' },
   reading: { name: 'Reading',  icon: '📖', color: '#ff9f1c', kind: 'duration', target: 20, unit: 'min' },
   mood:    { name: 'Mood',     icon: '🙂', color: '#ff5d8f', kind: 'scale',    target: 5,  unit: '/5' },
-  meds:    { name: 'Meds',     icon: '💊', color: '#2dd4bf', kind: 'check',    target: 1 },
+  meds:    { name: 'Meds',     icon: '💊', color: '#2dd4bf', kind: 'check',    target: 1, listens: 'med.taken' },
   steps:   { name: 'Steps',    icon: '👟', color: '#4ade80', kind: 'count',    target: 8000, unit: 'steps' },
   gaming:  { name: 'Play time', icon: '🎮', color: '#f472b6', kind: 'duration', target: 30, unit: 'min', listens: 'game.session' },
   workout: { name: 'Workout',  icon: '💪', color: '#fb923c', kind: 'check',    target: 1, listens: 'workout.logged' },

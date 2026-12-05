@@ -3,6 +3,7 @@ import { toDay, addDays } from './dates.js';
 import { listTrackers } from './trackers.js';
 import { trophyCounts } from './trophies.js';
 import { sittingMinutes } from '../../public/sitting.js';
+import { eventMinutes } from '../integrations/family-titles.js';
 
 // Books with format audiobook count as audiobooks, apart from books.
 const KIND_SQL = "CASE WHEN i.type = 'book' AND json_extract(i.meta, '$.format') = 'audiobook' THEN 'audiobook' ELSE i.type END";
@@ -79,7 +80,83 @@ export function overview(ctx) {
     average_rating: avgRating == null ? null : Math.round(avgRating * 10) / 10,
     events_total: db.prepare('SELECT COUNT(*) AS n FROM events').get().n,
     trophies: trophyCounts(ctx),
+    family: familyStats(ctx),
   };
+}
+
+// The 128bit family's other apps, by what they post (any source: a recipe.cooked
+// is a cooked recipe whichever app sent it). Fit's workouts include Health Connect's.
+const FAMILY_STATS = {
+  recipe: { 'recipe.cooked': 'cooked', 'recipe.saved': 'saved', 'recipe.scraped': 'saved', 'xp.earned': 'xp', 'badge.unlocked': 'badges' },
+  school: { 'reading.session': 'reading', 'worksheet.done': 'worksheets', 'placement.done': 'placements' },
+  fit: { 'workout.logged': 'workouts' },
+  meds: { 'med.taken': 'taken' },
+  calendar: { 'event.created': 'events' },
+};
+const FAMILY_EVENT_TYPES = Object.values(FAMILY_STATS).flatMap((m) => Object.keys(m));
+
+/** Days in a row with at least one, up to today (or yesterday: today isn't over yet). */
+function dayStreak(days, today) {
+  const set = new Set(days);
+  let d = set.has(today) ? today : addDays(today, -1);
+  let n = 0;
+  while (set.has(d)) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+/**
+ * Per family app, this week (from Monday) and this year: recipes cooked, reading
+ * sessions and minutes, workouts and minutes, meds taken (and the streak), calendar
+ * events. Apps that never posted anything are left out.
+ */
+export function familyStats(ctx, now = new Date()) {
+  const today = toDay(now);
+  const weekStart = addDays(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));
+  const yearStart = `${today.slice(0, 4)}-01-01`;
+  const marks = FAMILY_EVENT_TYPES.map(() => '?').join(',');
+  const present = new Set(ctx.db.prepare(`SELECT DISTINCT type FROM events WHERE type IN (${marks})`).all(...FAMILY_EVENT_TYPES).map((r) => r.type));
+  const out = {};
+  const blank = (app) => {
+    const z = { minutes: 0 };
+    for (const k of new Set(Object.values(FAMILY_STATS[app]))) z[k] = 0;
+    return z;
+  };
+  for (const [app, types] of Object.entries(FAMILY_STATS)) {
+    if (Object.keys(types).some((t) => present.has(t))) out[app] = { week: blank(app), year: blank(app) };
+  }
+  if (!Object.keys(out).length) return out;
+  // Timestamps are UTC; a day before the year starts covers every time zone.
+  const rows = ctx.db
+    .prepare(`SELECT type, occurred_at, payload FROM events WHERE type IN (${marks}) AND occurred_at >= ?`)
+    .all(...FAMILY_EVENT_TYPES, addDays(yearStart, -1));
+  for (const r of rows) {
+    const day = toDay(r.occurred_at);
+    if (day < yearStart || day > today) continue;
+    const app = Object.keys(FAMILY_STATS).find((a) => FAMILY_STATS[a][r.type]);
+    const key = FAMILY_STATS[app][r.type];
+    let d = {};
+    try { d = JSON.parse(r.payload ?? '{}') ?? {}; } catch { /* bad payload */ }
+    const add = (bucket) => {
+      if (key === 'xp') bucket.xp += Number(d.xp ?? d.amount ?? d.points ?? d.value) || 0;
+      else bucket[key]++;
+      if (r.type === 'reading.session' || r.type === 'workout.logged') bucket.minutes += eventMinutes(d);
+    };
+    add(out[app].year);
+    if (day >= weekStart) add(out[app].week);
+  }
+  for (const a of Object.values(out)) for (const b of [a.week, a.year]) b.minutes = Math.round(b.minutes);
+  if (out.meds) {
+    const days = ctx.db.prepare("SELECT occurred_at FROM events WHERE type = 'med.taken' AND occurred_at >= ?").all(addDays(today, -400)).map((r) => toDay(r.occurred_at));
+    out.meds.streak = dayStreak(days, today);
+    out.meds.today = days.includes(today);
+  }
+  if (out.recipe) {
+    const lvl = ctx.db.prepare("SELECT payload FROM events WHERE type = 'level.up' ORDER BY occurred_at DESC LIMIT 1").get();
+    let level = null;
+    try { const d = JSON.parse(lvl?.payload ?? 'null'); level = Number(d?.level ?? d?.to ?? d?.new_level) || null; } catch { /* none */ }
+    out.recipe.level = level;
+  }
+  return out;
 }
 
 /** Year in pixels: one cell per day, scored by how much got logged. */

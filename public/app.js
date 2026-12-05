@@ -4,10 +4,12 @@ import { request, platform } from './transport.js';
 import { trophySvg, TROPHY_KINDS } from './trophy-art.js';
 import { sittingWhere, fixSittingTitle } from './sitting.js';
 import { pxIcon, typeIconName } from './pixel-icons.js';
+import { FAMILY_APP_COLORS, appIcon, timelineSources, familyStatsHtml, renderReleaseStrip, renderAlertSettings, addCalendarExport } from './family-ui.js';
 
 const APP_COLORS = {
   '128bittracker': '#2dd4bf', '128bitplay': '#ff5d8f', '128bitfit': '#fb923c', '128bitgold': '#facc15',
   '128bitmusic': '#a78bfa', '128bitfantasy': '#4ade80', '128bittrip': '#38bdf8', '128bitlife': '#ff9f1c',
+  ...FAMILY_APP_COLORS, // recipe, school, calendar, meds, sports, wallet (family-ui.js)
 };
 const STATUS_LABEL = { planned: 'PLANNED', active: 'IN PROGRESS', on_hold: 'ON HOLD', done: 'DONE', dropped: 'DROPPED' };
 
@@ -426,6 +428,7 @@ function renderCalendar(el, entries) {
     <h3 class="sub">${esc(label.toUpperCase())}</h3>
     ${picked.length ? `<div class="cal-list">${picked.map(row).join('')}</div>` : '<p class="muted">Nothing coming that day.</p>'}
     ${tba.length ? `<h3 class="sub">DATE TBA</h3><div class="cal-list">${tba.map(row).join('')}</div>` : ''}`;
+  addCalendarExport(el, { toast });
   el.querySelectorAll('[data-day]').forEach((b) => b.addEventListener('click', () => { cal.day = b.dataset.day; renderCalendar(el, entries); }));
   el.querySelectorAll('[data-month]').forEach((b) => b.addEventListener('click', () => {
     const d = new Date(y, m - 1 + Number(b.dataset.month), 1);
@@ -441,6 +444,7 @@ async function renderToday() {
   const done = trackers.filter((t) => t.today.done).length;
   view.innerHTML = `
     <h1 class="view-title"><span class="t">HOME</span> <span class="muted" style="font-size:.6em">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))}</span></h1>
+    <div id="new-releases"></div>
     <div id="continue">${loading()}</div>
     <div id="upcoming"></div>
     <details class="habits" id="habits"${habitsOpen() ? ' open' : ''}><summary class="sec">${pxIcon('check', 12)} HABITS <span class="muted">${trackers.length ? `${done}/${trackers.length} done today` : ''}</span></summary>
@@ -451,6 +455,7 @@ async function renderToday() {
   $('#habits').addEventListener('toggle', (e) => { try { localStorage.setItem('tracker.habits', e.target.open ? '1' : '0'); } catch { /* no storage */ } });
   const cont = $('#continue');
   const up = $('#upcoming');
+  renderReleaseStrip($('#new-releases'), { onOpen: openItemById });
   renderContinue(cont).catch(() => {});
   // Air dates may need a lookup: they fill in when ready.
   api('GET', '/calendar').then((entries) => {
@@ -983,21 +988,21 @@ async function renderTimeline() {
   const covered = finishedSittings(all);
   const shown = state.tlAll ? all : all.filter((e) => e.type !== 'habit.logged' && !(e.source === '128bittracker' && e.type.startsWith('item.') && e.data.source && e.data.source !== 'manual') && !covered.has(e.id));
   // Watch log: only what you watched, listened to and read.
-  const events = state.tlLog ? shown.filter((e) => WATCH_LOG.has(e.type) || e.type.endsWith('.session')) : shown;
+  const events = state.tlLog ? shown.filter((e) => WATCH_LOG.has(e.type) || MEDIA_SESSIONS.has(e.type)) : shown;
   const groups = new Map();
   for (const e of events) {
     const d = new Date(e.occurred_at).toLocaleDateString('en-CA');
     if (!groups.has(d)) groups.set(d, []);
     groups.get(d).push(e);
   }
-  const sources = Object.keys(APP_COLORS);
+  const sources = await timelineSources(APP_COLORS, state.tlSource);
   view.innerHTML = `
     <h1 class="view-title"><span class="t">TIMELINE</span></h1>
     <p class="view-sub">Every event from every 128bit app, on one record.</p>
     <div id="coming-up"></div>
     <div class="chips" role="group" aria-label="Source">
       <button class="chip" data-src="" aria-pressed="${!state.tlSource}">All apps</button>
-      ${sources.map((s) => `<button class="chip" data-src="${s}" aria-pressed="${state.tlSource === s}" style="--c:${APP_COLORS[s]}">${s.replace('128bit', '')}</button>`).join('')}
+      ${sources.map((s) => `<button class="chip" data-src="${esc(s)}" aria-pressed="${state.tlSource === s}" style="--c:${APP_COLORS[s] ?? '#9a97b8'}">${appIcon(s, 12, APP_COLORS[s] ?? 'currentColor')} ${esc(s.replace('128bit', ''))}</button>`).join('')}
       <span class="spacer"></span>
       <button class="chip" id="tl-log" aria-pressed="${state.tlLog}">▶ watch log</button>
       <button class="chip" id="tl-all" aria-pressed="${state.tlAll}">show every log</button>
@@ -1044,10 +1049,12 @@ function finishedSittings(all) {
     return null;
   };
   const done = new Set(all.filter((e) => (e.type.endsWith('.session') && e.data?.finished) || e.type === 'read.session').map(keyOf));
+  done.delete(null); // a finished session of another kind (School's reading.session) hides nothing
   return new Set(all.filter((e) => !e.type.endsWith('.session') && done.has(keyOf(e))).map((e) => e.id));
 }
 
 const WATCH_LOG = new Set(['movie.watched', 'episode.watched', 'book.finished', 'chapter.read']);
+const MEDIA_SESSIONS = new Set(['watch.session', 'listen.session', 'read.session']); // not School's reading.session
 // What a watch / listen / read entry is, for its colour.
 function mediaKind(e) {
   const d = e.data ?? {};
@@ -1153,6 +1160,7 @@ async function renderStats() {
       ${kpi('TIME LOGGED', fmtMin(minutes), timeSplit || 'watching, listening, reading, playing')}
       ${kpi('AVG RATING', s.average_rating ?? '—', 'out of 10')}
     </div>
+    ${familyStatsHtml(s.family, APP_COLORS)}
     <h2 class="sec">${year} IN PIXELS</h2>
     <div class="pixels" role="img" aria-label="Activity per day in ${year}">${'<i style="visibility:hidden"></i>'.repeat(pad)}${pixels.days.map((d, n) => cell(d, n + pad)).join('')}</div>
     <div class="legend">${['show', 'anime', 'movie', 'audiobook', 'book', 'comic'].map((k) => `<span><i style="background:${KIND_COLOR[k]}"></i>${KIND_NAME[k]}</span>`).join('')}<span><i style="background:var(--teal)"></i>Other</span></div>
@@ -1334,12 +1342,15 @@ async function renderConnect() {
     <h2 class="sec">YOUR DATA</h2>
     <p class="muted" style="margin-bottom:12px">Local-first: it all lives in one SQLite file on your machine.</p>
     <div class="row"><a class="btn ghost" href="#" id="export">⬇ EXPORT JSON</a>${importButton()}</div>
+    <h2 class="sec">ALERTS</h2>
+    <div id="alert-settings"></div>
     <h2 class="sec">🎨 COLOURS</h2>
     <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Pick a colour for each kind (calendar, Continue, timeline) and for the app itself. Saved on this device.</p>
     <div id="colors"></div>
 `;
   bindImport(renderConnect);
   renderColors($('#colors'));
+  renderAlertSettings($('#alert-settings'), { toast });
   await renderFamily($('#family'));
   await renderPlatforms($('#platforms'), 'games');
   await renderPlatforms($('#media-accounts'), 'media');
@@ -1765,6 +1776,8 @@ async function renderSync() {
     <p class="muted" style="margin-bottom:12px">Updates come from GitHub Releases and install over this app, keeping your data.</p>
     <div class="row" style="margin-bottom:12px"><button class="btn ghost" id="up-check">⟳ CHECK FOR UPDATES</button><span class="muted" id="up-version"></span></div>
     </details>
+    <h2 class="sec">ALERTS</h2>
+    <div id="alert-settings"></div>
     <h2 class="sec">🎨 COLOURS</h2>
     <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Pick a colour for each kind (calendar, Continue, timeline) and for the app itself. Saved on this device.</p>
     <div id="colors"></div>
@@ -1772,6 +1785,7 @@ async function renderSync() {
     <div class="row"><button class="btn ghost" id="export">⬇ EXPORT JSON</button>${importButton()}</div>`;
   bindImport(renderSync);
   renderColors($('#colors'));
+  renderAlertSettings($('#alert-settings'), { toast });
   await renderFamily($('#family'));
   await renderHealth($('#health'));
   await renderPlatforms($('#platforms'), 'games');
@@ -1823,6 +1837,13 @@ async function renderSync() {
     await api('POST', '/share-file', { name: `128bittracker-${todayStr()}.json`, text: JSON.stringify(data, null, 2) });
   }));
 }
+
+// An item by id: the NEW strip and the Android widget (tracker:open-item from mobile/src/main.js).
+const openItemById = guard(async (id) => {
+  for (let i = 0; !META && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+  itemDetail(await api('GET', `/items/${id}`));
+});
+window.addEventListener('tracker:open-item', (e) => openItemById(e.detail?.id));
 
 // ---------- boot ----------
 async function boot() {

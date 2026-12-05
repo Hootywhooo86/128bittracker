@@ -1394,9 +1394,13 @@ function importModal() {
       <li><b>StoryGraph</b>: Manage account → Export StoryGraph library</li>
       <li><b>Letterboxd</b>: Settings → Data → Export your data (use watched.csv, diary.csv, ratings.csv or watchlist.csv)</li>
       <li><b>MyAnimeList</b>: Profile → Export lists (anime or manga, unzip the .xml)</li>
+      <li><b>Audible</b>: <code>audible library export</code> (audible-cli), OpenAudible → Export, or the Audible Library Extractor CSV</li>
+      <li><b>Libby</b>: Shelf → Timeline → Actions → Export Timeline (JSON or CSV)</li>
+      <li><b>Kindle</b>: Amazon "Request your data" → Kindle (the ReadingSession CSV, then Digital Items / ownership)</li>
+      <li><b>Audiobookshelf</b>: connect your server on the ${platform === 'web' ? 'Connect' : 'Sync'} tab</li>
       <li><b>Steam / Xbox / PlayStation</b>: connect them on the ${platform === 'web' ? 'Connect' : 'Sync'} tab</li>
     </ul>
-    <label class="btn teal" style="cursor:pointer;margin-top:8px">CHOOSE FILE<input type="file" accept=".csv,.xml,text/csv,text/xml,application/xml" id="imp-file" hidden></label>
+    <label class="btn teal" style="cursor:pointer;margin-top:8px">CHOOSE FILE<input type="file" accept=".csv,.tsv,.xml,.json,text/csv,text/tab-separated-values,text/xml,application/xml,application/json" id="imp-file" hidden></label>
     <p class="muted" id="imp-status" style="font-size:13px;margin-top:12px">Re-importing the same file updates instead of duplicating.</p>`, (m, close) => {
     m.querySelector('#imp-file').addEventListener('change', guard(async (e) => {
       const file = e.target.files[0];

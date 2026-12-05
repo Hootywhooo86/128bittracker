@@ -1,7 +1,7 @@
 // Connectors: pull your history from other services into the Library.
 //   group "games": play time + achievements (Steam, Xbox, PlayStation, RetroAchievements)
 //   group "media": lists and watch/read history (AniList, MyAnimeList, Trakt,
-//                  Hardcover, Letterboxd, Goodreads, Last.fm)
+//                  Hardcover, Letterboxd, Goodreads, Last.fm, Audiobookshelf)
 // Shared by the server and the phone (they only differ in which `fetch`
 // they use). Config lives in the kv table as `conn.<name>`.
 import { HttpError } from '../../api/errors.js';
@@ -17,10 +17,12 @@ import { hardcover } from './hardcover.js';
 import { letterboxd } from './letterboxd.js';
 import { goodreads } from './goodreads.js';
 import { lastfm } from './lastfm.js';
+import { audiobookshelf } from './audiobookshelf.js';
+import { bookUpserter } from '../book-imports.js';
 import { hubOn, isConnected, routedFetch } from '../hub.js';
 import { payloadFor, rememberSent } from '../writeback.js';
 
-export const CONNECTORS = { steam, xbox, psn, retroachievements, anilist, mal, trakt, hardcover, letterboxd, goodreads, lastfm };
+export const CONNECTORS = { steam, xbox, psn, retroachievements, anilist, mal, trakt, hardcover, letterboxd, goodreads, lastfm, audiobookshelf };
 
 const key = (name) => `conn.${name}`;
 
@@ -122,6 +124,8 @@ export async function syncConnector(ctx, name) {
     state,
     upsert: (game) => upsertGame(ctx, name, game, summary),
     upsertMedia: (entry) => upsertMedia(ctx, name, entry, summary),
+    /** Books/audiobooks matched by ASIN or title + author, never moved backwards (book-imports.js). */
+    upsertBook: bookUpserter(ctx, name, summary),
   };
   try {
     await c.sync(config, helpers);

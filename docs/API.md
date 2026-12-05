@@ -158,7 +158,7 @@ The Android app uses these endpoints. Other apps don't need them.
 |---|---|---|
 | GET | `/search?type=book&q=dune` | title search; results carry `cover_url`, `year`, `creator`, `progress_total`, `meta` to pass when creating the item. `type=audiobook` searches Audible first (then Google Books / Open Library); save those as `type: book` with their `meta` (`format: audiobook`, `narrator`, `runtime_min`, `asin`, `series`) |
 | GET | `/search/seasons?provider=tvmaze&id=44933` | a show's seasons with episode counts |
-| POST | `/imports` | `{ text, filename }`: a Goodreads / StoryGraph / Letterboxd CSV or MyAnimeList XML → `{ format, added, updated, trophies }` |
+| POST | `/imports` | `{ text, filename }`: a Goodreads / StoryGraph / Letterboxd CSV, MyAnimeList XML, or an Audible / Libby / Kindle export (CSV, TSV or JSON; see [IMPORTS.md](IMPORTS.md)) → `{ format, added, updated, trophies }` |
 | GET | `/calendar` | coming up: `[{ kind: episode\|release, date, title, detail, item_id }]` (`?refresh=1` skips the 6 h cache) |
 | GET | `/trophies` | `{ trophies, counts, kinds }`. Items that earn one return `new_trophy`; a `trophy.earned` event is emitted |
 
@@ -187,6 +187,7 @@ Connectors come in two groups (`group` in `GET /connectors`):
 | media | `letterboxd` | username | latest ~50 diary entries (RSS) |
 | media | `goodreads` | profile URL or id | Read / Currently Reading / Want to Read (RSS) |
 | media | `lastfm` | API key + username | top 200 albums with play counts |
+| media | `audiobookshelf` | server address + API token (`url`, `token`, optional `include_unstarted`: yes) | audiobooks: progress (`meta.pct`), finished, series; incremental; merges with Audible imports by ASIN ([IMPORTS.md](IMPORTS.md)) |
 
 Sync results: `{ items, games, added, updated, minutes, perfect, new_trophies }`.
 Re-syncing updates items in place (keyed by the service's id).

@@ -101,7 +101,7 @@ npm test
   TMDB, Steam, IGDB, Last.fm and RetroAchievements (`docs/SUPABASE-SETUP.md`).
 - **Title search**: covers, years, creators and lengths from Open Library,
   AniList, TVmaze, iTunes, the Steam store, plus TMDB and IGDB with keys.
-- **Imports**: Goodreads, StoryGraph, Letterboxd, MyAnimeList.
+- **Imports**: Goodreads, StoryGraph, Letterboxd, MyAnimeList, Audible, Libby, Kindle (how to get each file: [docs/IMPORTS.md](docs/IMPORTS.md)).
 - **Coming up**: next episodes and game release dates on the Timeline.
 
 ## Earlier (v0.1–v0.3)
@@ -140,10 +140,11 @@ src/
     family.js          # any event → trackers that `listen` for it
     family-account.js  # 128bit family sign-in + family feed sync (Supabase)
     connectors/        # Steam, Xbox, PlayStation, RetroAchievements, AniList, MAL,
-                       # Trakt, Hardcover, Letterboxd, Goodreads, Last.fm
+                       # Trakt, Hardcover, Letterboxd, Goodreads, Last.fm, Audiobookshelf
     scrobble.js        # Plex / Jellyfin / Emby / generic webhooks
     metadata.js        # title search (Open Library, AniList, TVmaze, …)
     imports.js         # Goodreads, StoryGraph, Letterboxd, MyAnimeList
+    book-imports.js    # Audible, Libby, Kindle (+ the book merge Audiobookshelf uses)
     calendar.js        # coming up: next episodes, game releases
   domain/trophies.js   # golden trophy rules
   api/                 # router, auth; core-routes.js is shared with the phone

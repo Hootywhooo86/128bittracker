@@ -1,0 +1,5 @@
+"start_timestamp","end_timestamp","ASIN","device_family","reading_marketplace","content_type","total_reading_millis","number_of_page_flips"
+"2024-03-01T20:00:00Z","2024-03-01T20:45:00Z","B0TESTKD01","Kindle E-reader","US","Ebook","2700000","40"
+"2024-03-01T22:00:00Z","2024-03-01T22:15:00Z","B0TESTKD01","Kindle E-reader","US","Ebook","900000","12"
+"2024-03-02T21:00:00Z","2024-03-02T21:30:00Z","B0TESTKD01","Kindle E-reader","US","Ebook","1800000","25"
+"2024-04-10T07:30:00Z","2024-04-10T07:50:00Z","B0TESTKD02","Android","US","Ebook","1200000","18"

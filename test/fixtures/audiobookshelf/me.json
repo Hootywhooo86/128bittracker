@@ -1,0 +1,13 @@
+{
+  "id": "usr_test01",
+  "username": "reader",
+  "type": "user",
+  "mediaProgress": [
+    { "id": "prog1", "libraryItemId": "li_lantern", "episodeId": null, "duration": 38520, "progress": 1, "currentTime": 38520,
+      "isFinished": true, "hideFromContinueListening": false, "lastUpdate": 1717200000000, "startedAt": 1714000000000, "finishedAt": 1717200000000 },
+    { "id": "prog2", "libraryItemId": "li_ember", "episodeId": null, "duration": 42060, "progress": 0.3712, "currentTime": 15613,
+      "isFinished": false, "hideFromContinueListening": false, "lastUpdate": 1718000000000, "startedAt": 1717300000000, "finishedAt": null },
+    { "id": "prog3", "libraryItemId": "li_podcast", "episodeId": "ep_1", "duration": 1800, "progress": 0.5, "currentTime": 900,
+      "isFinished": false, "lastUpdate": 1718000000000, "startedAt": 1717300000000, "finishedAt": null }
+  ]
+}

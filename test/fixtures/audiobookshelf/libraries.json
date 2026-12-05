@@ -1,0 +1,6 @@
+{
+  "libraries": [
+    { "id": "lib_books", "name": "Audiobooks", "mediaType": "book" },
+    { "id": "lib_pods", "name": "Podcasts", "mediaType": "podcast" }
+  ]
+}

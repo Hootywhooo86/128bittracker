@@ -851,12 +851,19 @@ function itemModal(item = {}, opts = {}) {
   });
 }
 
+/** HowLongToBeat: "⏳ ≈ 31.5 h left · main 51.5 h" (empty when unknown). */
+function hltbLine(h, playedMin) {
+  if (!(h?.main > 0)) return '';
+  const left = Math.max(0, Math.round((h.main - (Number(playedMin) || 0) / 60) * 2) / 2);
+  return `⏳ ≈ ${left} h left · main ${h.main} h${h.completionist ? ` · 100% ${h.completionist} h` : ''}`;
+}
+
 function itemDetail(i) {
   const unit = META.item_types[i.type]?.unit ?? '';
   modal(i.title, `
     <p class="muted" style="font-size:13px;margin:-8px 0 16px">${esc(i.type)}${i.meta?.season ? ' · Season ' + esc(i.meta.season) : ''}${i.creator ? ' · ' + esc(i.creator) : ''}${i.year ? ' · ' + i.year : ''}${i.source !== 'manual' ? ' · synced from ' + esc(i.source) : ''}</p>
     ${(i.trophies?.length ? i.trophies : i.trophy ? [i.trophy] : []).map((t) => `<div class="trophy-row">${trophySvg(t.kind, 56, { glint: true })}<div><div class="px" style="font-size:9px;color:#ffc72c;line-height:1.7">${TROPHY_NAMES[t.kind]}${t.season ? ` · SEASON ${t.season}` : ''}</div><div class="muted" style="font-size:12px">Earned ${new Date(t.earned_at).toLocaleDateString()}</div></div></div>`).join('')}
-    ${i.type === 'game' ? `<div class="row" style="margin-bottom:14px">${i.meta?.playtime_minutes ? `<span class="muted" style="font-size:13px">⏱ ${fmtMin(i.meta.playtime_minutes)} on ${esc(i.meta.platform ?? i.source)}</span>` : ''}${i.meta?.achievements ? `<span class="muted" style="font-size:13px">🏅 ${i.meta.achievements.unlocked}/${i.meta.achievements.total} achievements</span>` : ''}
+    ${i.type === 'game' ? `<div class="row" style="margin-bottom:14px">${i.meta?.playtime_minutes ? `<span class="muted" style="font-size:13px">⏱ ${fmtMin(i.meta.playtime_minutes)} on ${esc(i.meta.platform ?? i.source)}</span>` : ''}${i.meta?.achievements ? `<span class="muted" style="font-size:13px">🏅 ${i.meta.achievements.unlocked}/${i.meta.achievements.total} achievements</span>` : ''}<span class="muted" style="font-size:13px" id="hltb">${hltbLine(i.meta?.hltb, i.meta?.playtime_minutes)}</span>
       ${i.trophy ? '' : `<button class="btn ghost small" data-perfect="${i.meta?.perfect ? '0' : '1'}">${i.meta?.perfect ? 'UNMARK 100%' : '★ MARK 100%'}</button>`}</div>` : ''}
     <div class="chips" role="group" aria-label="Status">${META.statuses.map((s) => `<button class="chip" data-set-status="${s}" aria-pressed="${i.status === s}">${STATUS_LABEL[s].toLowerCase()}</button>`).join('')}</div>
     <div class="field"><label>LISTS</label><div class="chips" id="item-lists">${loading()}</div></div>
@@ -881,6 +888,9 @@ function itemDetail(i) {
     m.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', guard(() => reopen({ rating: Number(b.dataset.rate) }))));
     m.querySelector('[data-perfect]')?.addEventListener('click', guard(() => reopen({ meta: { perfect: m.querySelector('[data-perfect]').dataset.perfect === '1' ? true : null } })));
     if (SHOWISH.has(i.type)) episodeTracker(m.querySelector('#ep-tracker'), i);
+    if (i.type === 'game' && i.status !== 'done') {
+      api('POST', `/items/${i.id}/hltb`, {}).then((r) => { const el = m.querySelector('#hltb'); if (el) el.textContent = hltbLine(r.hltb, i.meta?.playtime_minutes); }).catch(() => {});
+    }
     m.querySelector('[data-session]')?.addEventListener('submit', guard(async (e) => {
       e.preventDefault();
       const f = formData(e.target);
@@ -1246,7 +1256,7 @@ const kpi = (k, v, s, icon = '') => `<div class="kpi"><div class="k">${esc(k)}</
 const ONE_ACCOUNT = `<p class="muted" style="font-size:13px;line-height:1.7;margin:4px 0 6px">One account for everything. Movies, TV, anime, books, comics and games are built in: search, posters, seasons and new episodes all work, with nothing to connect.</p>
   <p class="muted" style="font-size:11px;line-height:1.6;margin:0 0 6px">Data from TMDB, TVmaze, AniList, Open Library and IGDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`;
 const MOVING_IN = `<details class="advanced"><summary class="sec">MOVING FROM ANOTHER TRACKER?</summary>
-    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Bring your history from Trakt, AniList, MyAnimeList, Letterboxd, Goodreads, Hardcover or Last.fm. Optional: you don't need any of these to use Tracker. (Files work too: Library → Import.)</p>
+    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Bring your history from Trakt, Simkl, AniList, MyAnimeList, Letterboxd, Goodreads, Hardcover, Last.fm, ListenBrainz or Spotify. Optional: you don't need any of these to use Tracker. (Files work too: Library → Import.)</p>
     <div id="media-accounts"></div></details>`;
 
 // ---------- CONNECT ----------
@@ -1394,15 +1404,30 @@ function importModal() {
       <li><b>StoryGraph</b>: Manage account → Export StoryGraph library</li>
       <li><b>Letterboxd</b>: Settings → Data → Export your data (use watched.csv, diary.csv, ratings.csv or watchlist.csv)</li>
       <li><b>MyAnimeList</b>: Profile → Export lists (anime or manga, unzip the .xml)</li>
+      <li><b>Netflix</b>: Account → Download your personal information (ViewingActivity.csv), or Profile → Viewing activity → Download all</li>
+      <li><b>Prime Video</b>: amazon.com/gp/privacycentral/dsar → Prime Video (Digital.PrimeVideo.Viewinghistory.csv)</li>
+      <li><b>YouTube</b>: Google Takeout → YouTube → history, format JSON (watch-history.json)</li>
+      <li><b>GOG Galaxy</b>: the GOG Galaxy export script's gameDB.csv</li>
+      <li><b>Epic</b>: <code>legendary list --json</code>, or Heroic's legendary_library.json / timestamp.json</li>
       <li><b>Steam / Xbox / PlayStation</b>: connect them on the ${platform === 'web' ? 'Connect' : 'Sync'} tab</li>
     </ul>
-    <label class="btn teal" style="cursor:pointer;margin-top:8px">CHOOSE FILE<input type="file" accept=".csv,.xml,text/csv,text/xml,application/xml" id="imp-file" hidden></label>
+    <label class="btn teal" style="cursor:pointer;margin-top:8px">CHOOSE FILE<input type="file" accept=".csv,.xml,.json,text/csv,text/xml,application/xml,application/json" id="imp-file" hidden></label>
     <p class="muted" id="imp-status" style="font-size:13px;margin-top:12px">Re-importing the same file updates instead of duplicating.</p>`, (m, close) => {
     m.querySelector('#imp-file').addEventListener('change', guard(async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       m.querySelector('#imp-status').textContent = `Importing ${file.name}…`;
-      const r = await api('POST', '/imports', { text: await file.text(), filename: file.name });
+      const body = { text: await file.text(), filename: file.name };
+      let r;
+      try {
+        r = await api('POST', '/imports', body);
+      } catch (err) {
+        // Netflix / Prime Video with several profiles: whose history is this?
+        if (err.data?.code !== 'pick_profile') throw err;
+        const profile = prompt(`Which profile is yours? ${err.data.profiles.join(', ')}`, err.data.profiles[0]);
+        if (!profile) { m.querySelector('#imp-status').textContent = 'Cancelled.'; return; }
+        r = await api('POST', '/imports', { ...body, profile });
+      }
       close();
       toast(`${r.format}: ${r.added} ADDED · ${r.updated} UPDATED${r.trophies ? ` · ${r.trophies} TROPHIES` : ''}`);
       await renderLibrary();
@@ -1551,7 +1576,7 @@ async function renderPlatforms(el, group = 'games') {
   el.innerHTML = list.map((c) => `<details class="platform">
     <summary><span class="platform-name">${c.icon ?? PLATFORM_ICON[c.name] ?? '🎮'} ${esc(c.label)}</span>
       ${c.official ? '' : '<span class="pill">UNOFFICIAL</span>'}
-      <span class="muted platform-state">${c.connected ? '✓ connected' : c.last_error ? '⚠ error' : c.last_sync_at ? `synced ${new Date(c.last_sync_at).toLocaleDateString()}` : c.configured ? 'ready' : 'not connected'}</span></summary>
+      <span class="muted platform-state">${c.connected ? '✓ connected' : c.last_error ? '⚠ error' : c.last_sync_at ? `synced ${new Date(c.last_sync_at).toLocaleDateString()}` : c.configured ? 'ready' : c.needs_setup ? esc(c.needs_setup) : 'not connected'}</span></summary>
     <form data-conn="${c.name}">
       <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:12px">${esc(c.help)}</p>
       ${c.oauth ? (c.connected
@@ -1559,6 +1584,10 @@ async function renderPlatforms(el, group = 'games') {
         : c.hub ? `<div class="row" style="margin-bottom:12px"><button type="button" class="btn teal" data-oauth="${c.oauth}">CONNECT ${esc(c.label.toUpperCase())}</button></div><p class="muted" style="font-size:12px;margin-bottom:10px">Or by username:</p>`
         : `<p class="muted" style="font-size:12px;margin-bottom:10px">Sign in to your 128bit account (above) for one-tap Connect.</p>`) : ''}
       ${c.warning ? `<p class="nudge" style="line-height:1.6">⚠ ${esc(c.warning)}</p>` : ''}
+      ${c.needs_setup && !c.pin ? `<p class="muted" style="font-size:12px;margin-bottom:10px">${esc(c.needs_setup)}</p>` : ''}
+      ${c.signin === 'pin' && !c.configured && !/client id/i.test(c.needs_setup ?? '') ? `<div class="row" style="margin-bottom:12px">${c.pin
+        ? `<span>Enter <b class="px">${esc(c.pin.user_code)}</b> at <a href="${esc(c.pin.verification_url)}" target="_blank" rel="noopener">${esc(c.pin.verification_url.replace(/^https?:\/\//, ''))}</a></span><button type="button" class="btn teal small" data-pin="poll">I ENTERED IT</button>`
+        : ''}<button type="button" class="btn ${c.pin ? 'ghost' : 'teal'} small" data-pin="start">${c.pin ? 'NEW CODE' : 'GET A CODE'}</button></div>` : ''}
       ${c.fields.filter((f) => !(f.hub && f.optional && !f.set) || c.showKeys).map((f) => `<div class="field"><label for="cf-${c.name}-${f.key}">${esc(f.label.toUpperCase())}${f.optional ? ' <span class="muted">(OPTIONAL)</span>' : ''}</label>
         <input class="input" id="cf-${c.name}-${f.key}" name="${f.key}" ${f.secret ? 'type="password" autocomplete="off"' : ''}
           value="${f.secret ? '' : esc(f.value ?? '')}" placeholder="${f.secret && f.set ? 'saved — paste to replace' : f.optional && f.oauth ? 'not needed: connected' : ''}"></div>`).join('')}
@@ -1581,6 +1610,13 @@ async function renderPlatforms(el, group = 'games') {
     if (!confirm('Unlink? Tracker stops sending changes there. Everything already synced stays.')) return;
     await api('POST', '/connect/disconnect', { service: b.dataset.oauthOff });
     await renderPlatforms(el, group);
+  })));
+  el.querySelectorAll('[data-pin]').forEach((b) => b.addEventListener('click', guard(async () => {
+    const name = b.closest('form').dataset.conn;
+    const r = await api('POST', `/connectors/${name}/signin`, { step: b.dataset.pin });
+    if (r.step === 'poll') toast(r.ok ? 'SIGNED IN · TAP SYNC NOW' : 'NOT ENTERED YET', !r.ok);
+    await renderPlatforms(el, group);
+    el.querySelector(`form[data-conn="${name}"]`)?.closest('details')?.setAttribute('open', '');
   })));
   el.querySelectorAll('form[data-conn]').forEach((form) => {
     const name = form.dataset.conn;

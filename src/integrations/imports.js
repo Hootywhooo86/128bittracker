@@ -4,15 +4,20 @@
 //   StoryGraph     export CSV                → books
 //   Letterboxd     watched / diary / ratings → movies (finished, rating)
 //   MyAnimeList    anime or manga XML export → anime / manga (status, progress, score)
+//   Netflix, Prime Video, YouTube, GOG Galaxy, Epic → imports-watch.js
 //
 // Re-importing the same file is safe: rows are keyed by the service's own id.
 import { HttpError } from '../api/errors.js';
 import { createItem, findByExternal, updateItem } from '../domain/library.js';
 import { tx } from '../db/tx.js';
+import { importWatchPlay } from './imports-watch.js';
 
-export function importFile(ctx, { text, filename = '' } = {}) {
+export function importFile(ctx, { text, filename = '', profile = null } = {}) {
   const body = String(text ?? '').replace(/^﻿/, '');
   if (!body.trim()) throw new HttpError(400, 'the file is empty');
+  // Netflix, Prime Video, YouTube, GOG Galaxy, Epic (imports-watch.js).
+  const watched = importWatchPlay(ctx, { text: body, filename, profile });
+  if (watched) return watched;
   const parsed = detect(body, filename);
   if (!parsed) throw new HttpError(400, 'not a Goodreads, StoryGraph, Letterboxd or MyAnimeList export');
 

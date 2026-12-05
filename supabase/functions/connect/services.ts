@@ -35,6 +35,20 @@ export const OAUTH = {
     pkce: true, // MAL only does PKCE "plain"
     form: true,
   },
+  // Recently played → Tracker's music history. Tokens last an hour: refreshed when
+  // less than 5 minutes are left (`ahead`).
+  spotify: {
+    label: 'Spotify',
+    authorize: 'https://accounts.spotify.com/authorize',
+    token: 'https://accounts.spotify.com/api/token',
+    api: 'https://api.spotify.com',
+    id: 'SPOTIFY_CLIENT_ID',
+    secret: 'SPOTIFY_CLIENT_SECRET',
+    pkce: false,
+    form: true,
+    scope: 'user-read-recently-played',
+    ahead: 300_000,
+  },
 } as const;
 export type OAuthService = keyof typeof OAUTH;
 
@@ -75,6 +89,7 @@ export function withQuery(url: string, params: Record<string, string>) {
 export function authorizeUrl(service: OAuthService, env: Env, { state, redirectUri, verifier }: { state: string; redirectUri: string; verifier?: string }) {
   const s = OAUTH[service];
   const params: Record<string, string> = { response_type: 'code', client_id: env(s.id) ?? '', redirect_uri: redirectUri, state };
+  if ('scope' in s && s.scope) params.scope = s.scope;
   if (s.pkce && verifier) Object.assign(params, { code_challenge: verifier, code_challenge_method: 'plain' });
   return `${s.authorize}?${new URLSearchParams(params)}`;
 }
@@ -141,6 +156,12 @@ export function keyedRequest(service: KeyedService, env: Env, rawUrl: string, ig
     case 'igdb': Object.assign(headers, { 'Client-ID': env('TWITCH_CLIENT_ID') ?? '', Authorization: `Bearer ${igdbToken ?? ''}`, 'Content-Type': 'text/plain' }); break;
   }
   return { url: url.toString(), headers };
+}
+
+/** How long before a token runs out it gets refreshed (a day, unless the service's tokens are short-lived). */
+export function refreshAhead(service: OAuthService) {
+  const s = OAUTH[service];
+  return 'ahead' in s && s.ahead ? s.ahead : 86400_000;
 }
 
 /** Normalise a token answer: when it runs out, as an ISO time. */

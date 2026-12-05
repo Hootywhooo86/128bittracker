@@ -19,6 +19,7 @@ import { localStarterLists } from '../integrations/starter-lists.js';
 import { episodeTracker, episodesFor, trackerView } from '../integrations/episodes.js';
 import { seriesHistory } from '../integrations/series.js';
 import { isShow, setSeasonProgress } from '../domain/seasons.js';
+import { fillHltb } from '../integrations/hltb.js';
 
 export const API_VERSION = '1';
 
@@ -66,6 +67,8 @@ export function addCoreRoutes(r, ctx) {
   r.post('/api/v1/items/:id/sessions', 'write', ({ params, body }) => [201, library.addSession(ctx, id(params), body ?? {})]);
   // A show's seasons and episodes (TVmaze / TMDB / AniList) with what you've watched;
   // POST { season, upto } ticks that season up to that episode (0 = none).
+  // HowLongToBeat for one game: { hltb: { main, extra, completionist }, hours_left }. Never fails.
+  r.post('/api/v1/items/:id/hltb', 'write', ({ params }) => fillHltb(ctx, id(params)));
   r.get('/api/v1/items/:id/episodes', 'read', ({ params, query }) => episodeTracker(ctx, id(params), { refresh: query.refresh === '1' }));
   r.post('/api/v1/items/:id/episodes', 'write', async ({ params, body }) => {
     const item = library.getItem(ctx, id(params));
@@ -123,6 +126,7 @@ export function addCoreRoutes(r, ctx) {
   r.put('/api/v1/connectors/:name', 'write', ({ params, body }) => connectors.configureConnector(ctx, params.name, body ?? {}));
   r.delete('/api/v1/connectors/:name', 'write', ({ params }) => (connectors.removeConnector(ctx, params.name), [204]));
   r.post('/api/v1/connectors/:name/sync', 'write', ({ params }) => connectors.syncConnector(ctx, params.name));
+  r.post('/api/v1/connectors/:name/signin', 'write', ({ params, body }) => connectors.signInConnector(ctx, params.name, body ?? {}));
   r.get('/api/v1/services', 'read', () => services.listServices(ctx));
   r.put('/api/v1/services/:name', 'write', ({ params, body }) => services.configureService(ctx, params.name, body ?? {}));
   r.get('/api/v1/search', 'read', ({ query }) => searchTitles(ctx, query));

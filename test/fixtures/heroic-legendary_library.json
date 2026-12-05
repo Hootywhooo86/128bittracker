@@ -1,0 +1,5 @@
+{"library":[
+  {"app_name":"Sugar","title":"Control","runner":"legendary","art_square":"https://cdn1.epicgames.com/control-square.jpg","is_installed":true,"timePlayed":95},
+  {"app_name":"Kinglet","title":"Hades","runner":"legendary","art_square":"https://cdn1.epicgames.com/hades-square.jpg","is_installed":false},
+  {"app_name":"1207664663","title":"Heroes of Might and Magic 3","runner":"gog","art_square":"https://images.gog.com/homm3.jpg"}
+]}

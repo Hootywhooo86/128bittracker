@@ -101,7 +101,7 @@ npm test
   TMDB, Steam, IGDB, Last.fm and RetroAchievements (`docs/SUPABASE-SETUP.md`).
 - **Title search**: covers, years, creators and lengths from Open Library,
   AniList, TVmaze, iTunes, the Steam store, plus TMDB and IGDB with keys.
-- **Imports**: Goodreads, StoryGraph, Letterboxd, MyAnimeList.
+- **Imports**: Goodreads, StoryGraph, Letterboxd, MyAnimeList, Netflix, Prime Video, YouTube, GOG Galaxy, Epic (`docs/WATCH-AND-PLAY.md`).
 - **Coming up**: next episodes and game release dates on the Timeline.
 
 ## Earlier (v0.1–v0.3)

@@ -5,6 +5,10 @@ import { trophySvg, TROPHY_KINDS } from './trophy-art.js';
 import { sittingWhere, fixSittingTitle } from './sitting.js';
 import { pxIcon, typeIconName } from './pixel-icons.js';
 import { FAMILY_APP_COLORS, appIcon, timelineSources, familyStatsHtml, renderReleaseStrip, renderAlertSettings, addCalendarExport } from './family-ui.js';
+import { pixelCover } from './pixel-cover.js';
+import { mascot, mascotOn, setMascotOn } from './mascot.js';
+import { initSearch } from './search.js';
+import { skeleton, skeletonNow, screenWipe } from './fx.js';
 
 const APP_COLORS = {
   '128bittracker': '#2dd4bf', '128bitplay': '#ff5d8f', '128bitfit': '#fb923c', '128bitgold': '#facc15',
@@ -14,19 +18,69 @@ const APP_COLORS = {
 const STATUS_LABEL = { planned: 'PLANNED', active: 'IN PROGRESS', on_hold: 'ON HOLD', done: 'DONE', dropped: 'DROPPED' };
 
 let META = null;
-const state = { libType: '', libStatus: '', libQuery: '', libList: null, tlSource: '', tlAll: false, tlLog: false };
+const state = { libType: '', libStatus: '', libQuery: '', libList: null, tlSource: '', tlQuery: '', tlAll: false, tlLog: false };
 
 // ---------- helpers ----------
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const view = $('#view');
 
-async function api(method, path, body) {
+// ---------- API + read cache ----------
+// GETs are kept for a short while (and shared while in flight), so going back and
+// forth doesn't refetch. A write marks related reads stale. opts.pane: the view
+// that drew with this data, so it can tell later whether anything changed.
+const apiCache = new Map(); // path → { t, p: Promise, json }
+const API_TTL = 20_000;
+const ttlOf = (path) => (path.startsWith('/stats/history/') ? 120_000 : API_TTL);
+const paneSig = {}; // view → Map(path → JSON it drew with)
+// Writes here only change themselves; anything else can touch the rest.
+const SELF_ONLY = new Set(['keys', 'webhooks', 'services', 'app', 'share-file', 'session']);
+const segOf = (path) => path.split(/[/?]/)[1] ?? '';
+function invalidate(path = null) {
+  const seg = path == null ? null : segOf(path);
+  for (const [p, e] of apiCache) if (seg == null || !SELF_ONLY.has(seg) || segOf(p) === seg) e.t = 0;
+}
+
+async function api(method, path, body, { pane: owner = null, fresh = false } = {}) {
+  if (method === 'GET') {
+    let e = apiCache.get(path);
+    if (fresh || !e || !e.t || Date.now() - e.t > ttlOf(path)) {
+      const p = rawApi(method, path, body).then((data) => {
+        const json = JSON.stringify(data);
+        apiCache.set(path, { t: Date.now(), p: Promise.resolve(data), json });
+        return data;
+      }, (err) => { if (apiCache.get(path)?.p === p) apiCache.delete(path); throw err; });
+      e = { t: Date.now(), p, json: e?.json };
+      apiCache.set(path, e);
+    }
+    const data = await e.p;
+    if (owner) (paneSig[owner] ??= new Map()).set(path, apiCache.get(path)?.json ?? JSON.stringify(data));
+    return structuredClone(data);
+  }
+  const data = await rawApi(method, path, body);
+  invalidate(path);
+  afterWrite();
+  return data;
+}
+
+async function rawApi(method, path, body) {
   const { status, data } = await request(method, path, body);
   if (status === 401 && path !== '/session') { showLogin(); throw new Error('login required'); }
   if (status >= 400) throw Object.assign(new Error(data?.error || `HTTP ${status}`), { data, status });
   if (data?.new_trophy) setTimeout(() => celebrate(data.new_trophy), 350);
   return data;
+}
+
+/** Optimistic: show the change now, send it, and put things back if it fails. */
+async function optimistic(apply, send, revert) {
+  apply();
+  try {
+    return await send();
+  } catch (e) {
+    revert();
+    if (e.message !== 'login required') toast(e.message, true);
+    return undefined;
+  }
 }
 
 // ---------- trophies ----------
@@ -56,6 +110,7 @@ function sparkle({ x = innerWidth / 2, y = innerHeight / 2, n = 18 } = {}) {
 /** Trophy earned: the golden pixel art with a sparkle burst. With no trophy, just the burst. */
 function celebrate(t = null, at = undefined) {
   if (!t) { sparkle(at); return; }
+  mascot.react('cheer', 4200);
   const root = document.createElement('div');
   root.className = 'celebrate';
   root.setAttribute('role', 'status');
@@ -83,7 +138,10 @@ function toast(msg, err = false) {
     el.innerHTML = `${pxIcon(trophy ? 'trophy' : 'fire', 12, trophy ? '#7a4a00' : '#ff9f1c')} ${esc(msg.replace(/^(🏆|🔥)\s*/u, ''))}`;
   } else el.textContent = msg;
   document.body.append(el);
-  if (trophy || fire) celebrate(null, { y: innerHeight - 120, n: trophy ? 22 : 14 });
+  if (trophy || fire) {
+    celebrate(null, { y: innerHeight - 120, n: trophy ? 22 : 14 });
+    mascot.react(trophy ? 'cheer' : 'hype', 3200);
+  }
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 200); }, 2600);
 }
@@ -122,35 +180,127 @@ const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${Math.round(m % 60)}m`
 const todayStr = () => new Date().toLocaleDateString('en-CA');
 
 // ---------- routing ----------
-const VIEWS = { today: renderToday, library: renderLibrary, timeline: renderTimeline, stats: renderStats, connect: renderConnect };
+const VIEWS = { today: renderToday, library: renderLibrary, timeline: renderTimeline, stats: renderStats, sync: renderSync };
+const TAB_ORDER = Object.keys(VIEWS);
+// The old Connect tab is part of Sync now.
+const ALIAS = { connect: 'sync' };
 
-function go(name, push = true) {
+// Each tab keeps its own pane: going back to a tab shows it at once, where you
+// left it, and refreshes behind the scenes (only redrawing if the data changed).
+const panes = {};
+const scrollAt = {};
+let curTab = null;
+function pane(name) {
+  let p = panes[name];
+  if (!p?.isConnected) {
+    p = document.createElement('section');
+    p.className = 'pane';
+    p.dataset.pane = name;
+    p.hidden = curTab !== name;
+    view.append(p);
+    panes[name] = p;
+  }
+  return p;
+}
+const ready = (name) => panes[name]?.isConnected && panes[name].dataset.ready === '1';
+
+async function go(name, push = true, { force = false } = {}) {
+  if (ALIAS[name]) { name = ALIAS[name]; push = false; history.replaceState({}, '', '/' + name + location.search); }
   if (!VIEWS[name]) name = 'today';
+  const prev = curTab;
+  if (prev && prev !== name) scrollAt[prev] = window.scrollY;
   if (push) history.pushState({}, '', name === 'today' ? '/' : '/' + name);
   document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-current', t.dataset.view === name ? 'page' : 'false'));
   $('#tabs').classList.remove('hidden');
-  // The new view's sections pixel-pop in; re-renders inside the view don't.
-  clearTimeout(enterTimer);
-  view.classList.add('enter');
-  return guard(VIEWS[name])().then(() => {
-    countUp(view);
-    enterTimer = setTimeout(() => view.classList.remove('enter'), 700);
-  });
+  for (const c of [...view.children]) if (!c.classList.contains('pane')) c.remove();
+  curTab = name;
+  const p = pane(name);
+  for (const [n, el] of Object.entries(panes)) el.hidden = n !== name;
+  if (prev && prev !== name) screenWipe(TAB_ORDER.indexOf(name) >= TAB_ORDER.indexOf(prev) ? 1 : -1);
+  if (ready(name) && !force) {
+    window.scrollTo(0, prev === name ? window.scrollY : scrollAt[name] ?? 0);
+    if (p.dataset.stale === '1') return rerender(name);
+    return revalidate(name);
+  }
+  // First time here: blocky placeholders, then the view pops in.
+  if (!ready(name)) p.innerHTML = skeleton(name);
+  if (prev !== name) window.scrollTo(0, 0);
+  paneSig[name] = new Map();
+  delete p.dataset.sub;
+  clearTimeout(enterTimers[name]);
+  p.classList.add('enter');
+  try {
+    await VIEWS[name]();
+    p.dataset.ready = '1';
+    p.dataset.stale = '';
+    p.dataset.drawn = String(Date.now());
+  } catch (e) {
+    if (e.message !== 'login required') toast(e.message, true);
+  }
+  countUp(p);
+  enterTimers[name] = setTimeout(() => p.classList.remove('enter'), 700);
 }
-let enterTimer;
+const enterTimers = {};
+
+/** Redraw a tab quietly (data mostly cached), keeping the scroll position. */
+async function rerender(name) {
+  const p = panes[name];
+  if (!p) return;
+  if (curTab !== name) { p.dataset.stale = '1'; return; }
+  const y = window.scrollY;
+  try {
+    if (name === 'stats' && p.dataset.sub) await renderHistory(p.dataset.sub, 1);
+    else await VIEWS[name]();
+    p.dataset.stale = '';
+    p.dataset.drawn = String(Date.now());
+  } catch { /* keep what's there */ }
+  if (curTab === name) window.scrollTo(0, y);
+}
+
+/** Stale-while-revalidate: refetch what the tab drew with; redraw only if it changed. */
+async function revalidate(name) {
+  const sig = paneSig[name];
+  // Sync is forms and settings: just redraw it now and then.
+  if (name === 'sync' || !sig?.size) {
+    if (Date.now() - Number(panes[name]?.dataset.drawn ?? 0) > 30_000) return rerender(name);
+    return;
+  }
+  const checks = await Promise.all([...sig].map(async ([path, json]) => {
+    try { return JSON.stringify(await api('GET', path)) !== json; } catch { return false; }
+  }));
+  if (!checks.some(Boolean)) return;
+  // Don't yank a box someone is typing in.
+  if (panes[name]?.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return;
+  await rerender(name);
+}
+
+// After a write, the tab on screen catches up (others when you next visit them).
+let writeTimer;
+function afterWrite() {
+  clearTimeout(writeTimer);
+  writeTimer = setTimeout(() => { if (curTab) revalidate(curTab); }, 250);
+}
+/** Mark a tab out of date; redraw now if it's on screen. */
+function refreshPane(name) {
+  if (!ready(name)) return;
+  if (curTab === name) rerender(name);
+  else panes[name].dataset.stale = '1';
+}
 
 // Pixel icons in the shell (tabs, logo).
 document.querySelectorAll('[data-px]').forEach((el) => { el.innerHTML = pxIcon(el.dataset.px, Number(el.dataset.size) || 24); });
 
 // Buttons: a quick pixel flash when pressed.
+// (restarted on the next frame rather than by forcing a layout)
 document.addEventListener('pointerdown', (e) => {
   const b = e.target.closest?.('.btn,.chip,.tab');
   if (!b || b.disabled) return;
   b.classList.remove('flash');
-  void b.offsetWidth;
-  b.classList.add('flash');
-  setTimeout(() => b.classList.remove('flash'), 260);
-});
+  requestAnimationFrame(() => {
+    b.classList.add('flash');
+    setTimeout(() => b.classList.remove('flash'), 260);
+  });
+}, { passive: true });
 
 /** KPI numbers count up quickly (in chunky steps) when they appear. */
 function countUp(root) {
@@ -174,10 +324,26 @@ function countUp(root) {
     tick();
   });
 }
-$('#tabs').addEventListener('click', (e) => { const t = e.target.closest('.tab'); if (t) go(t.dataset.view); });
+$('#tabs').addEventListener('click', (e) => {
+  const t = e.target.closest('.tab');
+  if (!t) return;
+  // Tapping the tab you're on: back to its top level (Library from a list, Stats from a series).
+  if (t.dataset.view === curTab) {
+    if (curTab === 'library' && state.libList) { state.libList = null; return go(curTab, false, { force: true }); }
+    if (curTab === 'stats' && panes.stats?.dataset.sub) return go(curTab, false, { force: true });
+    window.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+    return;
+  }
+  go(t.dataset.view);
+});
 window.addEventListener('popstate', () => go(location.pathname.slice(1), false));
 const current = () => location.pathname.slice(1) || 'today';
-const refresh = () => go(current(), false);
+// Fresh data from elsewhere (a sync): everything is out of date; the tab on screen redraws if it changed.
+const refresh = () => {
+  invalidate();
+  for (const n of Object.keys(panes)) if (n !== curTab && ready(n)) panes[n].dataset.stale = '1';
+  return curTab ? revalidate(curTab) : go(current(), false);
+};
 // The Android app pulls in other apps' events in the background.
 window.addEventListener('tracker:synced', refresh);
 
@@ -193,8 +359,9 @@ window.trackerSyncAll ??= () => api('POST', '/family/sync', {});
   let y0 = null, dy = 0, busy = false;
   // A bouncing pixel arrow while you pull; a spinning pixel loader while it syncs.
   let shown = '';
+  // Slides down (transform only: no layout while your finger moves).
   const show = (h, text, icon = '', cls = '') => {
-    bar.style.height = `${h}px`;
+    bar.style.transform = `translateY(${Math.round(h) - 64}px)`;
     bar.classList.toggle('on', h > 0);
     const key = text + icon + cls;
     if (key === shown) return;
@@ -252,6 +419,7 @@ function showUpdate(info, { force = false } = {}) {
 // ---------- login ----------
 function showLogin() {
   $('#tabs').classList.add('hidden');
+  curTab = null;
   view.innerHTML = `<form class="login" id="login">
     <span class="px">PRESS START</span>
     <div class="field"><input class="input" type="password" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" required></div>
@@ -270,7 +438,9 @@ const coverSrc = (i) => i.cover_url || (i.meta?.imdb_id ? `https://images.metahu
 // An item's pixel icon: its type's (audiobooks apart from books), in its kind's colour.
 const iconKey = (i) => i.px ?? (i.type === 'book' && i.meta?.format === 'audiobook' ? 'audiobook' : i.type);
 const typeIco = (i, size = 12) => { const k = iconKey(i); return pxIcon(typeIconName(k), size, KIND_COLOR[k] ?? 'currentColor'); };
-const coverHtml = (i) => (coverSrc(i) ? `<img src="${esc(coverSrc(i))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="cover-ico" aria-hidden="true">${typeIco(i, 48)}</span>`);
+// No poster: its own 8-bit cover, made from the title and kind.
+const pxCover = (i) => { const k = iconKey(i); return pixelCover(i.title ?? '', k, KIND_COLOR[k] ?? '#9a97b8'); };
+const coverHtml = (i) => (coverSrc(i) ? `<img src="${esc(coverSrc(i))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : pxCover(i));
 const loading = (text = 'LOADING') => `<span class="px-loading" role="status">${esc(text)}<i class="dots" aria-hidden="true"></i><i class="cursor" aria-hidden="true"></i></span>`;
 const showKey = (i) => i.meta?.imdb_id ?? i.meta?.kitsu_id ?? i.title.toLowerCase().replace(/[:\s-]*(season|s)\s*\d+$/i, '').trim();
 
@@ -291,14 +461,6 @@ function playLink(i, ep) {
   return `bit128://open?${p}`;
 }
 const playBtn = (i, ep, label = '▶ PLAY') => `<a class="btn teal small" href="${esc(playLink(i, ep))}">${label}</a>`;
-
-function mediaCard(i, sub, actions = '', pct = null) {
-  return `<div class="up-card">
-    <button class="up-cover" data-item="${i.id}" aria-label="${esc(i.title)}">${coverHtml(i)}</button>
-    <div class="up-body"><b>${esc(i.title)}</b><span class="muted">${sub}</span>
-      ${pct != null ? `<div class="mini-bar" style="width:100%;margin:2px 0"><span style="width:${pct}%"></span></div>` : ''}
-      <div class="up-actions">${actions}</div></div></div>`;
-}
 
 // One colour per kind, everywhere: calendar dots, Continue, the timeline. Changed in
 // settings (🎨 COLOURS) and kept on this device.
@@ -322,11 +484,24 @@ function saveColors(patch) {
   applyColors();
 }
 
+// CRT theme: off by default, kept on this device (index.html sets it before first paint).
+const crtOn = () => document.documentElement.classList.contains('crt');
+function setCrt(on) {
+  document.documentElement.classList.toggle('crt', on);
+  try { localStorage.setItem('tracker.crt', on ? '1' : '0'); } catch { /* no storage */ }
+}
+
 /** Settings → 🎨 COLOURS: a picker per kind plus the app's own colours. */
 function renderColors(el) {
-  el.innerHTML = `<div class="colors">${Object.keys(DEFAULT_COLORS).map((k) => `<label class="color-row"><input type="color" data-color="${k}" value="${esc(KIND_COLOR[k])}"><span>${esc(COLOR_LABEL[k])}</span></label>`).join('')}</div>
+  el.innerHTML = `<div class="toggles">
+      <label class="toggle"><input type="checkbox" id="crt-on" ${crtOn() ? 'checked' : ''}><span class="toggle-box" aria-hidden="true"></span><span><b>CRT SCREEN</b><br><span class="muted">Stronger scanlines, a curved-glass vignette and glowing text.</span></span></label>
+      <label class="toggle"><input type="checkbox" id="mascot-on" ${mascotOn() ? 'checked' : ''}><span class="toggle-box" aria-hidden="true"></span><span><b>TAPE THE MASCOT</b><br><span class="muted">Cheers your trophies, gets hyped for streaks, dozes on quiet days.</span></span></label>
+    </div>
+    <div class="colors">${Object.keys(DEFAULT_COLORS).map((k) => `<label class="color-row"><input type="color" data-color="${k}" value="${esc(KIND_COLOR[k])}"><span>${esc(COLOR_LABEL[k])}</span></label>`).join('')}</div>
     <div class="row" style="margin-top:10px"><button class="btn ghost small" id="colors-reset">RESET TO DEFAULT</button></div>`;
   el.querySelectorAll('[data-color]').forEach((i) => i.addEventListener('input', () => saveColors({ [i.dataset.color]: i.value })));
+  el.querySelector('#crt-on').addEventListener('change', (e) => setCrt(e.target.checked));
+  el.querySelector('#mascot-on').addEventListener('change', (e) => setMascotOn(e.target.checked));
   el.querySelector('#colors-reset').addEventListener('click', () => { saveColors({ ...DEFAULT_COLORS }); renderColors(el); toast('COLOURS RESET'); });
 }
 const KIND_NAME = { show: 'TV', anime: 'Anime', movie: 'Movies', audiobook: 'Audiobooks', book: 'Books', comic: 'Comics', game: 'Games' };
@@ -335,10 +510,17 @@ const kindOf = (e) => (e.type === 'book' && e.format === 'audiobook' ? 'audioboo
 // A library item's colour key, or null for kinds without a colour (comics, podcasts…).
 const itemKind = (i) => (i.type === 'book' && i.meta?.format === 'audiobook' ? 'audiobook' : ['show', 'anime', 'movie', 'book', 'game'].includes(i.type) ? i.type : null);
 
-// Continue: movies, TV shows, anime, then audiobooks & books. TV / anime show
-// the episode you're partway through, else the next one that's out.
+// NOW: one big card per kind you're into (TV, anime, movies, audiobooks, books,
+// comics, games): the most recent in-progress one, with its main action. The rest
+// of that kind sit in a compact row under it. TV / anime show the episode you're
+// partway through, else the next one that's out.
+const NOW_KINDS = ['show', 'anime', 'movie', 'audiobook', 'book', 'comic', 'game'];
+const NOW_HEAD = { show: 'TV', anime: 'ANIME', movie: 'MOVIE', audiobook: 'LISTENING', book: 'READING', comic: 'COMICS', game: 'PLAYING' };
+const segBar = (pct, n = 12) => `<div class="bar now-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">${Array.from({ length: n }, (_, i) => `<i class="${i < Math.round((pct / 100) * n) ? 'on' : ''}" style="--i:${i}"></i>`).join('')}</div>`;
+
 async function renderContinue(el, cal = null) {
-  const [active, upnext] = await Promise.all([api('GET', '/items?status=active&limit=500'), api('GET', '/upnext?limit=100').catch(() => [])]);
+  const get = (p) => api('GET', p, undefined, { pane: 'today' });
+  const [active, upnext] = await Promise.all([get('/items?status=active&limit=500'), get('/upnext?limit=100').catch(() => [])]);
   if (!el.isConnected) return;
   const today = todayStr();
   const recent = (a, b) => String(b.meta?.now?.at ?? b.updated_at).localeCompare(String(a.meta?.now?.at ?? a.updated_at));
@@ -351,39 +533,59 @@ async function renderContinue(el, cal = null) {
   const midway = (u) => u.meta?.now?.episode === u.next.number && u.meta.now.pct > 0 && u.meta.now.pct < 95;
   const notOut = (u) => (cal ?? []).some((c) => c.kind === 'episode' && (c.item_id === u.id || c.title.toLowerCase() === u.title.toLowerCase())
     && c.date > today && c.number != null && c.number <= u.next.number && (c.season == null || c.season === u.next.season));
-  const epCard = (u) => {
+  // Each entry: the item, a line under the title, how far through, and its buttons.
+  const epEntry = (u) => {
     const ep = `S${esc(u.next.season)} E${esc(u.next.number)}${u.progress_total ? ` of ${esc(u.progress_total)}` : ''}`;
+    const pct = u.progress_total ? Math.round((u.progress / u.progress_total) * 100) : null;
     return midway(u)
-      ? mediaCard(u, `${ep} · ${Math.round(u.meta.now.pct)}% in`, playBtn(u, u.next, '▶ RESUME'), Math.round(u.meta.now.pct))
-      : mediaCard(u, `Next: ${ep}`, `${playBtn(u, u.next)}<button class="btn small ghost" data-watched="${u.id}" data-next="${u.next.number}">✓ WATCHED</button>`);
+      ? { i: u, sub: `${ep} · ${Math.round(u.meta.now.pct)}% in`, pct: Math.round(u.meta.now.pct), act: playBtn(u, u.next, '▶ RESUME') }
+      : { i: u, sub: `Next: ${ep}`, pct, act: `<button class="btn teal small" data-watched="${u.id}" data-next="${u.next.number}" data-ep="S${esc(u.next.season)} E${esc(u.next.number)}">✓ WATCHED</button>${playBtn(u, u.next, '▶ PLAY').replace('btn teal small', 'btn ghost small')}` };
   };
   const shows = [...byShow.values()].filter((u) => !notOut(u)).sort((a, b) => Number(midway(b)) - Number(midway(a)) || recent(a, b));
-  const groups = [
-    ['movie', `${pxIcon('movie', 12)} MOVIES`, active.filter((i) => i.type === 'movie' && (progressOf(i).pct ?? 0) < 100).sort(recent).map((i) => {
-      const { pct, label } = progressOf(i);
-      return mediaCard(i, esc(label || 'Watching'), playBtn(i, null, '▶ RESUME'), pct);
-    })],
-    ['show', `${pxIcon('show', 12)} TV SHOWS`, shows.filter((u) => u.type === 'show').map(epCard)],
-    ['anime', `${pxIcon('anime', 12)} ANIME`, shows.filter((u) => u.type === 'anime').map(epCard)],
-    // Listening now (orange), then reading (brown).
-    ['audiobook', `${pxIcon('audiobook', 12)} AUDIOBOOKS`, active.filter((i) => i.type === 'book' && i.meta?.format === 'audiobook' && (progressOf(i).pct ?? 0) < 97).sort(recent).map((i) => {
-      const { pct, label } = progressOf(i);
-      return mediaCard(i, `${typeIco(i)} ${esc(label || 'Listening')}${i.creator ? ` · ${esc(i.creator)}` : ''}`, playBtn(i, null, '▶ LISTEN'), pct);
-    })],
-    ['book', `${pxIcon('book', 12)} BOOKS`, active.filter((i) => i.type === 'book' && i.meta?.format !== 'audiobook').sort(recent).map((i) => {
-      const { pct, label } = progressOf(i);
-      return mediaCard(i, `${typeIco(i)} ${esc(label || 'Reading')}${i.creator ? ` · ${esc(i.creator)}` : ''}`, playBtn(i, null, '▶ READ'), pct);
-    })],
-  ];
-  const body = groups.filter(([, , cards]) => cards.length)
-    .map(([k, title, cards]) => `<h3 class="sub kind" style="--c:${KIND_COLOR[k]}">${title}</h3><div class="upnext kinded" style="--c:${KIND_COLOR[k]}">${cards.join('')}</div>`).join('');
-  el.innerHTML = `<h2 class="sec">${pxIcon('play', 12)} CONTINUE</h2>${body || '<p class="muted">Start something in 128bitPlay and it shows up here.</p>'}`;
-  el.querySelectorAll('[data-watched]').forEach((b) => b.addEventListener('click', guard(async () => {
-    b.disabled = true;
-    await api('POST', `/items/${b.dataset.watched}/sessions`, { progress: Number(b.dataset.next) });
+  const plain = (filter, verb, label) => active.filter(filter).sort(recent).map((i) => {
+    const { pct, label: where } = progressOf(i);
+    return { i, sub: `${esc(where || verb)}${i.creator ? ` · ${esc(i.creator)}` : ''}`, pct, act: label(i) };
+  });
+  const isAudio = (i) => i.type === 'book' && i.meta?.format === 'audiobook';
+  const groups = {
+    show: shows.filter((u) => u.type === 'show').map(epEntry),
+    anime: shows.filter((u) => u.type === 'anime').map(epEntry),
+    movie: plain((i) => i.type === 'movie' && (progressOf(i).pct ?? 0) < 100, 'Watching', (i) => playBtn(i, null, '▶ PLAY')),
+    audiobook: plain((i) => isAudio(i) && (progressOf(i).pct ?? 0) < 97, 'Listening', (i) => playBtn(i, null, '▶ LISTEN')),
+    book: plain((i) => i.type === 'book' && !isAudio(i), 'Reading', (i) => playBtn(i, null, '▶ READ')),
+    comic: plain((i) => i.type === 'comic' || i.type === 'manga', 'Reading', (i) => playBtn(i, null, '▶ READ')),
+    game: plain((i) => i.type === 'game', 'Playing', (i) => `<button class="btn teal small" data-item="${i.id}">+ LOG</button>`).map((e) => ({
+      ...e, sub: e.i.meta?.playtime_minutes ? `${fmtMin(e.i.meta.playtime_minutes)} played${e.i.meta.platform ? ` · ${esc(e.i.meta.platform)}` : ''}` : e.sub })),
+  };
+  const nowCard = (k, e) => `<article class="now-card" style="--c:${KIND_COLOR[k]}">
+      <button class="now-cover" data-item="${e.i.id}" aria-label="${esc(e.i.title)}">${coverHtml(e.i)}</button>
+      <div class="now-body"><div class="now-kind px">${pxIcon(typeIconName(k), 12, KIND_COLOR[k])} ${NOW_HEAD[k]}</div>
+        <b class="now-title">${esc(e.i.title)}</b><span class="muted now-sub">${e.sub}</span>
+        ${e.pct != null ? segBar(e.pct) : ''}
+        <div class="up-actions">${e.act}</div></div></article>`;
+  const mini = (e) => `<button class="now-mini" data-item="${e.i.id}" title="${esc(e.i.title)}"><span class="now-mini-cover">${coverHtml(e.i)}</span>
+      <span class="now-mini-t">${esc(e.i.title)}</span>${e.pct != null ? `<span class="mini-bar"><span style="width:${e.pct}%"></span></span>` : ''}</button>`;
+  const body = NOW_KINDS.filter((k) => groups[k].length).map((k) => `<div class="now-kind-wrap" style="--c:${KIND_COLOR[k]}">${nowCard(k, groups[k][0])}
+      ${groups[k].length > 1 ? `<div class="now-more" aria-label="More ${esc(KIND_NAME[k])}">${groups[k].slice(1, 13).map(mini).join('')}</div>` : ''}</div>`).join('');
+  el.innerHTML = `<h2 class="sec">${pxIcon('play', 12)} NOW</h2>${body ? `<div class="now-grid">${body}</div>` : '<div class="empty"><span class="px">NOTHING ON</span>Start something in 128bitPlay, or set something to in progress in the Library, and it shows up here.</div>'}`;
+  // ✓ WATCHED: the card moves on at once; it goes back if saving fails.
+  el.querySelectorAll('[data-watched]').forEach((b) => b.addEventListener('click', async () => {
+    const card = b.closest('.now-card');
+    const sub = card.querySelector('.now-sub');
+    const was = sub.innerHTML;
+    const ok = await optimistic(() => {
+      card.classList.add('opt-done', 'pop');
+      sub.textContent = `✓ ${b.dataset.ep} watched`;
+      b.disabled = true;
+    }, () => api('POST', `/items/${b.dataset.watched}/sessions`, { progress: Number(b.dataset.next) }), () => {
+      card.classList.remove('opt-done', 'pop');
+      sub.innerHTML = was;
+      b.disabled = false;
+    });
+    if (ok === undefined) return;
     toast('✓ WATCHED');
-    await renderContinue(el, cal);
-  })));
+    await renderContinue(el, cal).catch(() => {});
+  }));
   el.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', guard(async () => itemDetail(await api('GET', `/items/${b.dataset.item}`)))));
 }
 
@@ -413,7 +615,7 @@ function renderCalendar(el, entries) {
     const k = kindOf(e);
     const note = k === 'movie' ? 'In cinemas: start looking for streams' : k === 'audiobook' ? 'Audiobook out' : k === 'book' ? 'Out' : e.detail;
     return `<div class="cal-entry" style="--c:${KIND_COLOR[k] ?? '#9a97b8'}">
-      <div class="up-cover">${coverHtml({ cover_url: e.cover_url, px: KIND_NAME[k] ? k : 'show', meta: {} })}</div>
+      <div class="up-cover">${coverHtml({ title: e.title, cover_url: e.cover_url, px: KIND_NAME[k] ? k : 'show', meta: {} })}</div>
       <div><b>${esc(e.title)}</b><div class="muted">${esc(KIND_NAME[k] ?? k)} · ${esc(k === 'movie' || k === 'book' || k === 'audiobook' ? note : e.detail ?? '')}</div></div></div>`;
   };
   const tba = entries.filter((e) => !e.date);
@@ -440,12 +642,18 @@ function renderCalendar(el, entries) {
 const habitsOpen = () => { try { return localStorage.getItem('tracker.habits') === '1'; } catch { return false; } };
 
 async function renderToday() {
-  const trackers = await api('GET', '/trackers');
+  const view = pane('today');
+  const get = (p) => api('GET', p, undefined, { pane: 'today' });
+  const trackers = await get('/trackers');
   const done = trackers.filter((t) => t.today.done).length;
+  // Tape the mascot dozes until something's logged today.
+  const dayStart = new Date(`${todayStr()}T00:00`).toISOString();
+  get(`/events?${new URLSearchParams({ after: dayStart, limit: '1' })}`)
+    .then((evs) => mascot.mood(evs.length || trackers.some((t) => t.today.total) ? 'idle' : 'sleepy')).catch(() => {});
   view.innerHTML = `
     <h1 class="view-title"><span class="t">HOME</span> <span class="muted" style="font-size:.6em">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))}</span></h1>
     <div id="new-releases"></div>
-    <div id="continue">${loading()}</div>
+    <div id="continue">${skeletonNow()}</div>
     <div id="upcoming"></div>
     <details class="habits" id="habits"${habitsOpen() ? ' open' : ''}><summary class="sec">${pxIcon('check', 12)} HABITS <span class="muted">${trackers.length ? `${done}/${trackers.length} done today` : ''}</span></summary>
       <div class="row" style="margin-bottom:18px"><button class="btn" id="new-tracker">+ NEW TRACKER</button></div>
@@ -458,14 +666,17 @@ async function renderToday() {
   renderReleaseStrip($('#new-releases'), { onOpen: openItemById });
   renderContinue(cont).catch(() => {});
   // Air dates may need a lookup: they fill in when ready.
-  api('GET', '/calendar').then((entries) => {
+  get('/calendar').then((entries) => {
     if (up.isConnected) renderCalendar(up, entries);
     if (cont.isConnected) renderContinue(cont, entries).catch(() => {});
   }).catch(() => {});
   view.querySelectorAll('[data-log]').forEach((b) => b.addEventListener('click', guard(async () => {
     const id = b.dataset.log;
     const value = b.dataset.value === undefined ? undefined : Number(b.dataset.value);
+    const before = trackers.find((t) => t.id == id)?.streak.current ?? 0;
     const res = await api('POST', `/trackers/${id}/log`, value === undefined ? {} : { value });
+    mascot.mood('idle');
+    if (res.tracker.streak.current > before) mascot.react('hype', 2600);
     if (res.milestone) toast(`🔥 ${res.milestone}-DAY STREAK!`);
     else if (res.tracker.today.done && !b.closest('.card').classList.contains('done')) toast(`✓ ${res.tracker.name.toUpperCase()} DONE`);
     await renderToday();
@@ -592,11 +803,12 @@ function trackerPayload(f) {
 // ---------- LIBRARY ----------
 async function renderLibrary() {
   if (state.libList) return renderList(state.libList);
+  const view = pane('library');
   const q = new URLSearchParams();
   if (state.libType) q.set('type', state.libType);
   if (state.libStatus) q.set('status', state.libStatus);
   if (state.libQuery) q.set('q', state.libQuery);
-  const [items, lists] = await Promise.all([api('GET', '/items?' + q), api('GET', '/collections')]);
+  const [items, lists] = await Promise.all([api('GET', '/items?' + q, undefined, { pane: 'library' }), api('GET', '/collections', undefined, { pane: 'library' })]);
   // Audiobooks get their own chip (books with format audiobook), right after books.
   const types = Object.entries(META.item_types).flatMap(([k, v]) => (k === 'book' ? [[k, v], ['audiobook', {}]] : [[k, v]]));
   view.innerHTML = `
@@ -619,11 +831,11 @@ async function renderLibrary() {
       <button class="chip" data-status="" aria-pressed="${!state.libStatus}">Everything</button>
       ${STATUS_ORDER.map((s) => `<button class="chip" data-status="${s}" aria-pressed="${state.libStatus === s}">${STATUS_LABEL[s].toLowerCase()}</button>`).join('')}
     </div>
-    ${items.length ? libSections(items) : `<div class="empty"><span class="px">NOTHING HERE YET</span>Add a game, show or book — or connect 128bitplay from the Connect tab.</div>`}`;
+    ${items.length ? libSections(items) : `<div class="empty"><span class="px">NOTHING HERE YET</span>Add a game, show or book — or connect 128bitplay from the Sync tab.</div>`}`;
   $('#add-item').addEventListener('click', () => itemModal());
   $('#import-lib').addEventListener('click', importModal);
   $('#new-list').addEventListener('click', () => listModal());
-  view.querySelectorAll('[data-list]').forEach((b) => b.addEventListener('click', () => { state.libList = Number(b.dataset.list); guard(renderLibrary)(); }));
+  view.querySelectorAll('[data-list]').forEach((b) => b.addEventListener('click', () => { state.libList = Number(b.dataset.list); guard(renderLibrary)().then(() => window.scrollTo(0, 0)); }));
   let t;
   $('#lib-q').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(guard(async () => { state.libQuery = e.target.value; await renderLibrary(); $('#lib-q').focus(); $('#lib-q').setSelectionRange(9999, 9999); }), 250); });
   view.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { state.libType = b.dataset.type; guard(renderLibrary)(); }));
@@ -648,8 +860,9 @@ function libSections(items) {
 const LIST_KINDS = { mixed: 'Anything', movie: 'Movies', show: 'TV shows', anime: 'Anime', book: 'Books', game: 'Games', music: 'Music', podcast: 'Podcasts', comic: 'Comics', manga: 'Manga' };
 
 async function renderList(id) {
+  const view = pane('library');
   let list;
-  try { list = await api('GET', `/collections/${id}`); } catch { state.libList = null; return renderLibrary(); }
+  try { list = await api('GET', `/collections/${id}`, undefined, { pane: 'library' }); } catch { state.libList = null; return renderLibrary(); }
   view.innerHTML = `
     <div class="row" style="margin-bottom:10px"><button class="btn ghost small" id="list-back">← LIBRARY</button></div>
     <h1 class="view-title"><span class="o">${esc(list.name.toUpperCase())}</span></h1>
@@ -657,7 +870,7 @@ async function renderList(id) {
     <div class="row" style="margin-bottom:16px"><button class="btn" id="list-search">+ SEARCH &amp; ADD</button><button class="btn ghost" id="list-add">FROM LIBRARY</button><button class="btn ghost" id="list-edit">SETTINGS</button></div>
     ${list.is_public && list.share_id ? `<p class="muted" style="font-size:13px;margin-bottom:12px">Share code: <code>${esc(list.share_id)}</code></p>` : ''}
     ${list.items.length ? `<div class="list-items">${list.items.map((i, n) => `<div class="list-row">
-        <div class="li-cover">${i.cover_url ? `<img src="${esc(i.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span aria-hidden="true">${typeIco(i, 24)}</span>`}</div>
+        <div class="li-cover">${coverHtml(i)}</div>
         <div class="grow"><b>${esc(i.title)}</b><div class="muted" style="font-size:12px">${esc(i.type)}${i.year ? ' · ' + i.year : ''} · ${STATUS_LABEL[i.status].toLowerCase()}</div></div>
         <button class="icon-btn" data-move="${n}" data-dir="-1" aria-label="Move up" ${n === 0 ? 'disabled' : ''}>▲</button>
         <button class="icon-btn" data-move="${n}" data-dir="1" aria-label="Move down" ${n === list.items.length - 1 ? 'disabled' : ''}>▼</button>
@@ -816,9 +1029,9 @@ function itemModal(item = {}, opts = {}) {
       m.querySelector('#sr-seasons').innerHTML = '';
       const results = await api('GET', `/search?${new URLSearchParams({ type, q })}`);
       box.innerHTML = results.length ? results.map((r, i) => `<button type="button" class="sr-item" data-i="${i}">
-          ${r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="sr-noimg">?</span>'}
+          ${r.cover_url ? `<img src="${esc(r.cover_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '<span class="sr-noimg">?</span>'}
           <span><b>${esc(r.title)}</b><br><span class="muted">${[r.year, r.creator, r.meta?.narrator ? '🎙 ' + r.meta.narrator : null, r.meta?.runtime_min ? fmtMin(r.meta.runtime_min) : null, r.meta?.series ? `${r.meta.series}${r.meta.series_position ? ' #' + r.meta.series_position : ''}` : null, r.progress_total ? r.progress_total + ' ' + (META.item_types[type]?.unit ?? '') : null].filter(Boolean).map(esc).join(' · ')}</span></span></button>`).join('')
-        : `<p class="muted" style="font-size:13px">No matches${type === 'movie' ? ' (movie search works best with a TMDB key — Connect tab)' : ''}.</p>`;
+        : `<p class="muted" style="font-size:13px">No matches${type === 'movie' ? ' (movie search works best with a TMDB key — Sync tab)' : ''}.</p>`;
       box.querySelectorAll('.sr-item').forEach((b) => b.addEventListener('click', guard(async () => {
         const r = results[Number(b.dataset.i)];
         picked = { ...(r.meta ?? {}), provider: r.provider, provider_id: r.provider_id };
@@ -888,9 +1101,25 @@ function itemDetail(i) {
     <form data-review><div class="field"><textarea class="input" name="review" maxlength="5000" placeholder="What did you think?" aria-label="Review">${esc(i.review ?? '')}</textarea></div>
       <div class="row"><button class="btn small">SAVE REVIEW</button><span class="spacer"></span><button type="button" class="btn ghost small" data-edit-item>EDIT</button><button type="button" class="btn pink small" data-del-item>DELETE</button></div></form>`,
   (m, close) => {
-    const reopen = async (patch) => { await api('PATCH', `/items/${i.id}`, patch); close(); renderLibrary(); itemDetail(await api('GET', `/items/${i.id}`)); };
-    m.querySelectorAll('[data-set-status]').forEach((b) => b.addEventListener('click', guard(() => reopen({ status: b.dataset.setStatus }))));
-    m.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', guard(() => reopen({ rating: Number(b.dataset.rate) }))));
+    const reopen = async (patch) => { await api('PATCH', `/items/${i.id}`, patch); close(); refreshPane('library'); itemDetail(await api('GET', `/items/${i.id}`)); };
+    // Status and rating change on the spot; they flip back if saving fails.
+    const showStatus = (st) => m.querySelectorAll('[data-set-status]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.setStatus === st)));
+    m.querySelectorAll('[data-set-status]').forEach((b) => b.addEventListener('click', () => {
+      const prev = i.status;
+      const next = b.dataset.setStatus;
+      if (next === prev) return;
+      optimistic(() => { i.status = next; showStatus(next); b.classList.add('pop'); },
+        () => api('PATCH', `/items/${i.id}`, { status: next }),
+        () => { i.status = prev; showStatus(prev); });
+    }));
+    const showRating = (r) => m.querySelectorAll('[data-rate]').forEach((x) => x.classList.toggle('on', !!r && Number(x.dataset.rate) <= r));
+    m.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', () => {
+      const prev = i.rating;
+      const next = Number(b.dataset.rate);
+      optimistic(() => { i.rating = next; showRating(next); },
+        () => api('PATCH', `/items/${i.id}`, { rating: next }),
+        () => { i.rating = prev; showRating(prev); });
+    }));
     m.querySelector('[data-perfect]')?.addEventListener('click', guard(() => reopen({ meta: { perfect: m.querySelector('[data-perfect]').dataset.perfect === '1' ? true : null } })));
     if (SHOWISH.has(i.type)) episodeTracker(m.querySelector('#ep-tracker'), i);
     if (i.type === 'game' && i.status !== 'done') {
@@ -901,7 +1130,7 @@ function itemDetail(i) {
       const f = formData(e.target);
       if (f.pct != null && f.pct !== '') await api('PATCH', `/items/${i.id}`, { meta: { pct: Math.max(0, Math.min(100, Number(f.pct))), now: null } });
       if (f.minutes || (f.progress ?? '') !== '' || !f.pct) await api('POST', `/items/${i.id}/sessions`, { minutes: f.minutes ? Number(f.minutes) : 0, progress: f.progress === '' ? null : Number(f.progress) });
-      toast('SESSION LOGGED'); close(); renderLibrary(); itemDetail(await api('GET', `/items/${i.id}`));
+      toast('SESSION LOGGED'); close(); refreshPane('library'); itemDetail(await api('GET', `/items/${i.id}`));
     }));
     m.querySelector('[data-review]').addEventListener('submit', guard(async (e) => { e.preventDefault(); await api('PATCH', `/items/${i.id}`, { review: formData(e.target).review }); toast('SAVED'); }));
     m.querySelector('[data-edit-item]').addEventListener('click', () => { close(); itemModal(i); });
@@ -912,15 +1141,16 @@ function itemDetail(i) {
       box.innerHTML = lists.length
         ? lists.map((l) => `<button type="button" class="chip" data-in-list="${l.id}" aria-pressed="${mine.has(l.id)}">${pxIcon('list', 12)} ${esc(l.name)}</button>`).join('')
         : '<span class="muted" style="font-size:13px">No lists yet: make one in the Library.</span>';
-      box.querySelectorAll('[data-in-list]').forEach((b) => b.addEventListener('click', guard(async () => {
+      box.querySelectorAll('[data-in-list]').forEach((b) => b.addEventListener('click', () => {
         const on = b.getAttribute('aria-pressed') !== 'true';
-        await api(on ? 'PUT' : 'DELETE', `/collections/${b.dataset.inList}/items/${i.id}`);
-        b.setAttribute('aria-pressed', String(on));
-      })));
+        optimistic(() => b.setAttribute('aria-pressed', String(on)),
+          () => api(on ? 'PUT' : 'DELETE', `/collections/${b.dataset.inList}/items/${i.id}`),
+          () => b.setAttribute('aria-pressed', String(!on)));
+      }));
     })();
     m.querySelector('[data-del-item]').addEventListener('click', guard(async () => {
       if (!confirm(`Delete "${i.title}"?`)) return;
-      await api('DELETE', `/items/${i.id}`); close(); toast('DELETED'); renderLibrary();
+      await api('DELETE', `/items/${i.id}`); close(); toast('DELETED'); refreshPane('library');
     }));
   }, { icon: typeIco(i, 24) });
 }
@@ -940,6 +1170,8 @@ async function episodeTracker(el, item) {
   let seen = null;
   const fmtDay = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' });
   const draw = () => {
+    const keep = el.querySelector('.ep-list')?.scrollTop ?? 0;
+    queueMicrotask(() => { const l = el.querySelector('.ep-list'); if (l) l.scrollTop = keep; });
     if (!view.seasons.length) {
       el.innerHTML = '<p class="muted" style="font-size:13px">No episode list found for this show yet. Episodes you watch in 128bitPlay still count here.</p>';
       return;
@@ -962,13 +1194,27 @@ async function episodeTracker(el, item) {
           <span class="muted ep-day">${e.air_date ? (future ? 'airs ' : '') + esc(fmtDay(e.air_date)) : ''}</span></button>`;
       }).join('')}</div>`;
     el.querySelectorAll('[data-season]').forEach((b) => b.addEventListener('click', () => { pick = Number(b.dataset.season); draw(); }));
-    const set = guard(async (upto) => {
-      const before = view.seasons.filter((s) => s.done).length;
-      view = await api('POST', `/items/${item.id}/episodes`, { season: pick, upto });
-      if (view.seasons.filter((s) => s.done).length > before) toast(`🏆 SEASON ${pick} FINISHED`);
+    // Ticks show at once; the server's answer then fills in (or puts them back).
+    const set = async (upto) => {
+      const was = view;
+      const before = was.seasons.filter((s) => s.done).length;
+      const season = pick;
+      const res = await optimistic(() => {
+        view = structuredClone(was);
+        const s = view.seasons.find((x) => x.season === season);
+        if (s) {
+          for (const e of s.episodes) e.watched = e.number <= upto;
+          s.watched = s.episodes.filter((e) => e.watched).length;
+          s.done = !!s.total && s.watched >= s.total;
+        }
+        draw();
+      }, () => api('POST', `/items/${item.id}/episodes`, { season, upto }), () => { view = was; draw(); });
+      if (!res) return;
+      view = res;
+      if (view.seasons.filter((s) => s.done).length > before) toast(`🏆 SEASON ${season} FINISHED`);
       draw();
-      renderLibrary().catch(() => {});
-    });
+      refreshPane('library');
+    };
     el.querySelector('[data-season-all]')?.addEventListener('click', () => set(cur.total));
     // Tap an episode: watched up to it. Tap a watched one: un-watched from there.
     el.querySelectorAll('[data-ep]').forEach((b) => b.addEventListener('click', () => {
@@ -981,9 +1227,11 @@ async function episodeTracker(el, item) {
 
 // ---------- TIMELINE ----------
 async function renderTimeline() {
+  const view = pane('timeline');
   const q = new URLSearchParams({ limit: '200' });
   if (state.tlSource) q.set('source', state.tlSource);
-  const all = await api('GET', '/events?' + q);
+  if (state.tlQuery) q.set('q', state.tlQuery);
+  const all = await api('GET', '/events?' + q, undefined, { pane: 'timeline' });
   // Highlights hide per-tap logs and Tracker's mirror of events another app already sent.
   const covered = finishedSittings(all);
   const shown = state.tlAll ? all : all.filter((e) => e.type !== 'habit.logged' && !(e.source === '128bittracker' && e.type.startsWith('item.') && e.data.source && e.data.source !== 'manual') && !covered.has(e.id));
@@ -999,6 +1247,7 @@ async function renderTimeline() {
   view.innerHTML = `
     <h1 class="view-title"><span class="t">TIMELINE</span></h1>
     <p class="view-sub">Every event from every 128bit app, on one record.</p>
+    ${state.tlQuery ? `<div class="chips"><button class="chip" id="tl-q" aria-pressed="true">${pxIcon('search', 12)} “${esc(state.tlQuery)}” ✕</button></div>` : ''}
     <div id="coming-up"></div>
     <div class="chips" role="group" aria-label="Source">
       <button class="chip" data-src="" aria-pressed="${!state.tlSource}">All apps</button>
@@ -1012,12 +1261,13 @@ async function renderTimeline() {
   view.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => { state.tlSource = b.dataset.src; guard(renderTimeline)(); }));
   $('#tl-all').addEventListener('click', () => { state.tlAll = !state.tlAll; guard(renderTimeline)(); });
   $('#tl-log').addEventListener('click', () => { state.tlLog = !state.tlLog; guard(renderTimeline)(); });
+  $('#tl-q')?.addEventListener('click', () => { state.tlQuery = ''; guard(renderTimeline)(); });
   renderComingUp($('#coming-up'));
 }
 
 async function renderComingUp(el, refresh = false) {
   let list;
-  try { list = await api('GET', `/calendar${refresh ? '?refresh=1' : ''}`); } catch { return; }
+  try { list = await api('GET', `/calendar${refresh ? '?refresh=1' : ''}`, undefined, refresh ? {} : { pane: 'timeline' }); } catch { return; }
   if (!el.isConnected) return;
   if (!list.length) { el.innerHTML = ''; return; }
   const day = (d) => {
@@ -1029,7 +1279,7 @@ async function renderComingUp(el, refresh = false) {
   el.innerHTML = `<h2 class="sec" style="margin-top:0">COMING UP <button class="icon-btn" id="cu-refresh" title="Refresh">⟳</button></h2>
     <div class="coming">${list.slice(0, 12).map((e) => `<button class="coming-item" data-item="${e.item_id}">
       <span class="coming-date px">${esc(day(e.date))}</span>
-      ${e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="coming-ico">${pxIcon(e.kind === 'release' ? 'controller' : 'show', 24)}</span>`}
+      ${e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : `<span class="coming-ico">${pixelCover(e.title, kindOf(e), KIND_COLOR[kindOf(e)] ?? '#9a97b8')}</span>`}
       <span class="coming-text"><b>${esc(e.title)}</b><br><span class="muted">${esc(e.detail)}</span></span></button>`).join('')}</div>`;
   el.querySelector('#cu-refresh').addEventListener('click', () => renderComingUp(el, true));
   el.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', guard(async () => itemDetail(await api('GET', `/items/${b.dataset.item}`)))));
@@ -1114,8 +1364,11 @@ function describe(e) {
 
 // ---------- STATS ----------
 async function renderStats() {
+  const view = pane('stats');
+  delete view.dataset.sub;
   const year = new Date().getFullYear();
-  const [s, pixels, tro] = await Promise.all([api('GET', '/stats'), api('GET', `/stats/year/${year}`), api('GET', '/trophies')]);
+  const get = (p) => api('GET', p, undefined, { pane: 'stats' });
+  const [s, pixels, tro] = await Promise.all([get('/stats'), get(`/stats/year/${year}`), get('/trophies')]);
   const lib = Object.entries(s.library).sort((a, b) => b[1].total - a[1].total);
   // Only the last week's trophies get their own line, so the shelf doesn't fill up; the counts keep them all.
   const recentTrophies = tro.trophies.filter((t) => Date.now() - Date.parse(t.earned_at) < 7 * 86400_000).slice(0, 24);
@@ -1186,8 +1439,11 @@ async function renderStats() {
 const HISTORY_HEAD = { audiobook: 'AUDIOBOOKS YOU\'VE LISTENED TO', book: 'BOOKS YOU\'VE READ', show: 'SHOWS YOU\'VE WATCHED', anime: 'ANIME YOU\'VE WATCHED',
   movie: 'MOVIES YOU\'VE WATCHED', comic: 'COMICS YOU\'VE READ', game: 'GAMES YOU\'VE PLAYED' };
 async function renderHistory(kind, retry = 0) {
+  const view = pane('stats');
+  view.dataset.sub = kind;
   if (!retry) view.innerHTML = `<p style="margin-top:30px">${loading('FINDING YOUR SERIES')}</p>`;
-  const h = await api('GET', `/stats/history/${encodeURIComponent(kind)}`);
+  // While series are still being looked up, ask afresh each time.
+  const h = await api('GET', `/stats/history/${encodeURIComponent(kind)}`, undefined, { fresh: retry > 0 });
   const c = KIND_COLOR[kind] ?? 'var(--teal)';
   const when = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
   const state = (e) => (e.status === 'done' ? `<span class="h-done">✓ ${esc(when(e.finished_at ?? e.finished_at_guess) || 'finished')}</span>`
@@ -1198,7 +1454,7 @@ async function renderHistory(kind, retry = 0) {
     : e.yours === false ? '<span class="muted">not yet</span>' : `<span class="muted">${esc(STATUS_LABEL[e.status] ?? 'not started')}</span>`);
   const row = (e) => `<button class="h-row${e.yours === false ? ' not-mine' : ''}${e.status === 'done' ? ' is-done' : ''}" ${e.id ? `data-item="${e.id}"` : 'disabled'}>
       <span class="h-n px">${e.position != null ? `#${esc(e.position)}` : ''}</span>
-      ${e.cover_url ? `<span class="h-cover"><img src="${esc(e.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : '<span class="h-cover"></span>'}
+      <span class="h-cover">${e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : pixelCover(e.title, kind, c)}</span>
       <span class="h-main"><span class="h-title">${esc(e.title)}</span>
         ${e.pct != null && e.status === 'active' ? `<span class="mini-bar"><span style="width:${e.pct}%"></span></span>` : ''}</span>
       <span class="h-state">${state(e)}</span></button>`;
@@ -1211,7 +1467,7 @@ async function renderHistory(kind, retry = 0) {
     const action = lo.id && isBook
       ? `<a class="btn teal small" href="${esc(playLink({ type: 'book', title: lo.title, cover_url: lo.cover_url, meta: { play_id: lo.play_id } }))}">▶ ${kind === 'audiobook' ? 'LISTEN' : 'READ'}</a>`
       : !lo.id && isBook ? `<button class="btn small" data-want="${esc(JSON.stringify({ title: lo.title, creator: g.by, cover_url: lo.cover_url, asin: lo.asin, series: g.name, position: lo.position }))}">+ GET IT</button>` : '';
-    return `<div class="h-left"><span class="h-cover big">${lo.cover_url ? `<img src="${esc(lo.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>
+    return `<div class="h-left"><span class="h-cover big">${lo.cover_url ? `<img src="${esc(lo.cover_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : pixelCover(lo.title, kind, c)}</span>
       <div class="h-left-main"><div class="px h-left-k">${pxIcon(lo.status === 'active' ? 'play' : 'arrow', 9, c)} ${verb}</div><div class="h-left-t">${lo.position != null ? `#${esc(lo.position)} · ` : ''}${esc(lo.title)}</div>
         <div class="muted" style="font-size:12px">${lo.status === 'active' ? `${lo.pct ?? 0}% in` : lo.release_date && lo.release_date > todayStr() ? `Out ${esc(when(lo.release_date))}` : lo.id ? 'In your library' : 'Not in your library yet'}</div>
         <div class="row" style="margin-top:6px">${action}</div></div></div>`;
@@ -1220,7 +1476,7 @@ async function renderHistory(kind, retry = 0) {
     const done = g.items.filter((e) => e.status === 'done').length;
     return `<section class="h-group" style="--c:${c}">
       <div class="h-head"><div><div class="h-name">${esc(g.name)}</div><div class="muted" style="font-size:12px">${g.by ? esc(g.by) + ' · ' : ''}${done} of ${g.items.length} finished${g.full_list ? '' : ''}</div></div>
-        ${g.show?.cover_url ? `<span class="h-cover big"><img src="${esc(g.show.cover_url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : ''}</div>
+        ${g.show?.cover_url ? `<span class="h-cover big"><img src="${esc(g.show.cover_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>` : ''}</div>
       ${leftOffBox(g)}
       <details class="h-all"${g.items.length <= 6 ? ' open' : ''}><summary class="px">ALL ${g.items.length} ${kind === 'show' || kind === 'anime' ? 'SEASONS' : isBook ? 'BOOKS' : ''}</summary>${g.items.map(row).join('')}</details>
     </section>`;
@@ -1233,13 +1489,13 @@ async function renderHistory(kind, retry = 0) {
     ${h.groups.map(group).join('')}
     ${h.singles.length ? `<section class="h-group" style="--c:${c}"><div class="h-head"><div class="h-name">${h.groups.length ? (kind === 'movie' ? 'ON THEIR OWN' : 'STANDALONE') : 'ALL'}</div></div>${h.singles.map((e) => row(e)).join('')}</section>` : ''}
     ${total ? '' : `<div class="empty"><span class="px">NOTHING YET</span>Start something and it shows up here.</div>`}`;
-  $('#h-back').addEventListener('click', guard(renderStats));
+  $('#h-back').addEventListener('click', guard(async () => { await renderStats(); window.scrollTo(0, 0); }));
   // First draw: cards pixel-pop in one after another (not on the quiet refills while series load).
   if (!retry) {
     view.querySelectorAll('.h-group').forEach((g, n) => g.style.setProperty('--n', Math.min(n, 8)));
     view.classList.add('enter');
-    clearTimeout(enterTimer);
-    enterTimer = setTimeout(() => view.classList.remove('enter'), 900);
+    clearTimeout(enterTimers.stats);
+    enterTimers.stats = setTimeout(() => view.classList.remove('enter'), 900);
   }
   // A book you don't have yet: onto your Audiobooks list (128bitPlay's Wanted).
   view.querySelectorAll('[data-want]').forEach((b) => b.addEventListener('click', guard(async () => {
@@ -1253,9 +1509,9 @@ async function renderHistory(kind, retry = 0) {
     await renderHistory(kind);
   })));
   view.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', guard(async () => itemDetail(await api('GET', `/items/${b.dataset.item}`)))));
-  window.scrollTo(0, 0);
+  if (!retry) window.scrollTo(0, 0);
   // Series are looked up a few titles at a time: show what's known, then fill in the rest.
-  if (h.pending && retry < 6) setTimeout(() => { if ($('#h-back')) renderHistory(kind, retry + 1).catch(() => {}); }, 400);
+  if (h.pending && retry < 6) setTimeout(() => { if (view.dataset.sub === kind && $('#h-back')) renderHistory(kind, retry + 1).catch(() => {}); }, 400);
 }
 
 const kpi = (k, v, s, icon = '') => `<div class="kpi"><div class="k">${esc(k)}</div><div class="v">${icon}<span class="num">${esc(v)}</span></div><div class="s">${esc(s)}</div></div>`;
@@ -1267,32 +1523,21 @@ const MOVING_IN = `<details class="advanced"><summary class="sec">MOVING FROM AN
     <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Bring your history from Trakt, Simkl, AniList, MyAnimeList, Letterboxd, Goodreads, Hardcover, Last.fm, ListenBrainz or Spotify. Optional: you don't need any of these to use Tracker. (Files work too: Library → Import.)</p>
     <div id="media-accounts"></div></details>`;
 
-// ---------- CONNECT ----------
-async function renderConnect() {
-  if (platform !== 'web') return renderSync();
-  const [keys, hooks] = await Promise.all([api('GET', '/keys'), api('GET', '/webhooks')]);
+// ---------- SYNC ----------
+// One tab for everything that leaves this device: the 128bit account and cloud
+// library, connections, imports and exports, how it looks, and the advanced bits.
+// (The web app's old Connect tab lives here too: /connect opens it.)
+const pxSec = (icon, title, body, sub = '') => `<section class="px-sec"><h2 class="px-sec-head">${pxIcon(icon, 12, 'var(--orange)')} ${title}</h2>${sub ? `<p class="muted px-sec-sub">${sub}</p>` : ''}${body}</section>`;
+
+async function renderSync() {
+  const view = pane('sync');
+  const web = platform === 'web';
+  const [s, keys, hooks] = await Promise.all(web ? [null, api('GET', '/keys'), api('GET', '/webhooks')] : [api('GET', '/sync/settings'), [], []]);
   const origin = location.origin;
-  view.innerHTML = `
-    <h1 class="view-title"><span class="t">CONNECT</span></h1>
-    <p class="view-sub">Plug 128bitplay and the rest of the family in. Full reference in <code>docs/API.md</code>.</p>
-
-    <h2 class="sec">YOUR 128BIT ACCOUNT</h2>
-    <div id="family"></div>
-    ${ONE_ACCOUNT}
-
-    <h2 class="sec">GAME PLATFORMS (OPTIONAL)</h2>
-    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Pull in play time and 100% achievements: just your profile name, no keys.</p>
-    <div id="platforms"></div>
-
-    ${MOVING_IN}
-
+  const when = (iso) => (iso ? new Date(iso).toLocaleString() : 'never');
+  const webAdvanced = () => `
     <h2 class="sec">AUTO-TRACK: PLEX, JELLYFIN, EMBY</h2>
     ${scrobbleHelp(origin)}
-
-    <details class="advanced"><summary class="sec">ADVANCED: YOUR OWN API KEYS</summary>
-    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Not needed with a 128bit account. Only for running Tracker without one.</p>
-    <div id="services"></div></details>
-
     <h2 class="sec">API KEYS</h2>
     <form id="key-form" class="row" style="margin-bottom:8px">
       <input class="input" name="name" required maxlength="60" placeholder="128bitplay" aria-label="Key name" style="flex:1;min-width:160px">
@@ -1307,11 +1552,11 @@ async function renderConnect() {
     </form>
     <div id="new-key"></div>
     ${keys.length ? keys.map((k) => `<div class="list-row"><div class="grow"><b>${esc(k.name)}</b> <span class="muted">${esc(k.prefix)}…</span><br>
-      ${k.scopes.map((s) => `<span class="pill">${esc(s)}</span>`).join('')}${k.revoked ? '<span class="pill off">REVOKED</span>' : ''}
+      ${k.scopes.map((x) => `<span class="pill">${esc(x)}</span>`).join('')}${k.revoked ? '<span class="pill off">REVOKED</span>' : ''}
       <div class="muted" style="font-size:12px;margin-top:4px">${k.last_used_at ? 'last used ' + new Date(k.last_used_at).toLocaleString() : 'never used'}</div></div>
       ${k.revoked ? '' : `<button class="btn pink small" data-revoke="${k.id}">REVOKE</button>`}</div>`).join('') : '<p class="muted">No keys yet.</p>'}
-
     <h2 class="sec">128BITPLAY QUICKSTART</h2>
+    <p class="muted" style="font-size:13px;margin-bottom:8px">Full reference in <code>docs/API.md</code>.</p>
     <div class="code">curl -X POST ${esc(origin)}/api/v1/events \\
   -H "Authorization: Bearer $TRACKER_KEY" \\
   -H "Content-Type: application/json" \\
@@ -1325,7 +1570,6 @@ async function renderConnect() {
     }
   }'</div>
     <p class="muted" style="font-size:13px;margin-top:8px;line-height:1.6">The game lands in your Library, the session adds play time, and any tracker listening to <code>game.session</code> gets logged.</p>
-
     <h2 class="sec">WEBHOOKS: TRACKER TO YOUR APPS</h2>
     <form id="hook-form" class="row" style="margin-bottom:8px">
       <input class="input" name="url" type="url" required placeholder="https://128bitplay.example/hooks/tracker" aria-label="Webhook URL" style="flex:2;min-width:200px">
@@ -1334,60 +1578,145 @@ async function renderConnect() {
     </form>
     <div id="new-hook"></div>
     ${hooks.length ? hooks.map((h) => `<div class="list-row"><div class="grow"><b style="overflow-wrap:anywhere">${esc(h.url)}</b><br>
-      ${h.event_types.map((s) => `<span class="pill">${esc(s)}</span>`).join('')}${h.active ? '' : '<span class="pill off">PAUSED</span>'}
+      ${h.event_types.map((x) => `<span class="pill">${esc(x)}</span>`).join('')}${h.active ? '' : '<span class="pill off">PAUSED</span>'}
       <div class="muted" style="font-size:12px;margin-top:4px">${h.last_status ? 'last: HTTP ' + h.last_status : h.last_error ? 'last error: ' + esc(h.last_error) : 'no deliveries yet'}</div></div>
       <button class="btn ghost small" data-toggle-hook="${h.id}" data-active="${h.active}">${h.active ? 'PAUSE' : 'RESUME'}</button>
-      <button class="btn pink small" data-del-hook="${h.id}">DELETE</button></div>`).join('') : '<p class="muted">No webhooks yet.</p>'}
+      <button class="btn pink small" data-del-hook="${h.id}">DELETE</button></div>`).join('') : '<p class="muted">No webhooks yet.</p>'}`;
+  const phoneAdvanced = () => `
+    <h2 class="sec">TRACKER SERVER</h2>
+    <form id="sync-form">
+      <div class="field"><label for="sy-url">SERVER URL</label><input class="input" id="sy-url" name="server_url" type="url" inputmode="url" placeholder="https://tracker.example.com" value="${esc(s.server_url ?? '')}"></div>
+      <div class="field"><label for="sy-key">SYNC KEY</label><input class="input" id="sy-key" name="api_key" autocomplete="off" placeholder="${s.has_key ? 'saved (tb128_…) — paste to replace' : 'tb128_…'}"></div>
+      <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:14px">On the server: Sync → Advanced → API keys → "phone sync". Paste the key here once.</p>
+      <div class="row"><button class="btn teal">SAVE</button>${s.server_url ? '<button type="button" class="btn ghost" id="sy-unlink">UNLINK</button>' : ''}</div>
+    </form>
+    <h2 class="sec">STATUS</h2>
+    <div class="kpis">
+      ${kpi('LAST SYNC', s.last_sync_at ? new Date(s.last_sync_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—', when(s.last_sync_at))}
+      ${kpi('PULLED', s.pulled_total ?? 0, 'events from other apps')}
+      ${kpi('SENT', s.pushed_total ?? 0, 'events to the server')}
+    </div>
+    ${s.last_error ? `<p class="nudge" style="margin-top:12px">Last error: ${esc(s.last_error)}</p>` : ''}
+    <div class="row" style="margin-top:16px"><button class="btn" id="sy-run" ${s.server_url && s.has_key ? '' : 'disabled'}>⟳ SYNC NOW</button></div>
+    <h2 class="sec">BACKUP</h2>
+    <p class="muted" style="margin-bottom:12px;line-height:1.6">${s.server_url ? `The server keeps your last 10 backups, made automatically whenever something changes. Last backup: <b style="color:var(--ink)">${when(s.last_backup_at)}</b>.` : 'Link a server to get automatic backups.'}</p>
+    <div class="row" style="margin-bottom:12px">
+      <button class="btn teal" id="sy-backup" ${s.server_url && s.has_key ? '' : 'disabled'}>⬆ BACK UP NOW</button>
+      <button class="btn ghost" id="sy-restore" ${s.server_url && s.has_key ? '' : 'disabled'}>⬇ RESTORE FROM SERVER</button>
+    </div>
+    <h2 class="sec">APP</h2>
+    <p class="muted" style="margin-bottom:12px">Updates come from GitHub Releases and install over this app, keeping your data.</p>
+    <div class="row" style="margin-bottom:12px"><button class="btn ghost" id="up-check">⟳ CHECK FOR UPDATES</button><span class="muted" id="up-version"></span></div>`;
 
-    <h2 class="sec">YOUR DATA</h2>
-    <p class="muted" style="margin-bottom:12px">Local-first: it all lives in one SQLite file on your machine.</p>
-    <div class="row"><a class="btn ghost" href="#" id="export">⬇ EXPORT JSON</a>${importButton()}</div>
-    <h2 class="sec">ALERTS</h2>
-    <div id="alert-settings"></div>
-    <h2 class="sec">🎨 COLOURS</h2>
-    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Pick a colour for each kind (calendar, Continue, timeline) and for the app itself. Saved on this device.</p>
-    <div id="colors"></div>
-`;
-  bindImport(renderConnect);
+  view.innerHTML = `
+    <h1 class="view-title"><span class="t">SYNC</span></h1>
+    <p class="view-sub">${web ? 'Your account, your connections and your data, in one place.' : 'Everything lives on this phone and works offline. Sign in to sync it everywhere and pull in the other 128bit apps.'}</p>
+    ${pxSec('logo', 'ACCOUNT &amp; CLOUD', `<div id="family"></div>${ONE_ACCOUNT}`)}
+    ${pxSec('plug', 'CONNECTIONS', `${web ? '' : '<h2 class="sec">HEALTH CONNECT</h2><div id="health"></div>'}
+      <h2 class="sec">GAME PLATFORMS (OPTIONAL)</h2>
+      <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Pull in play time and 100% achievements: just your profile name, no keys.</p>
+      <div id="platforms"></div>`)}
+    ${pxSec('arrow', 'IMPORT &amp; EXPORT', `${MOVING_IN}
+      <h2 class="sec">FILES</h2>
+      <p class="muted" style="margin-bottom:12px;font-size:13px;line-height:1.6">${web ? 'Local-first: it all lives in one SQLite file on your machine.' : 'A full copy of everything, as one JSON file.'} Lists from Goodreads, StoryGraph, Letterboxd or MyAnimeList come in with IMPORT A LIST.</p>
+      <div class="row"><button class="btn ghost" id="import-list-file">⬆ IMPORT A LIST</button>${web ? '<a class="btn ghost" href="#" id="export">⬇ EXPORT JSON</a>' : '<button class="btn ghost" id="export">⬇ EXPORT JSON</button>'}${importButton()}</div>`)}
+    ${pxSec('calendar', 'ALERTS', '<div id="alert-settings"></div>')}
+    ${pxSec('star', 'LOOK &amp; FEEL', '<div id="colors"></div>', 'A colour for each kind (calendar, NOW, timeline) and for the app itself, the CRT screen and Tape the mascot. Saved on this device.')}
+    <details class="advanced px-sec"><summary class="px-sec-head">${pxIcon('other', 12, 'var(--orange)')} ADVANCED</summary>
+      <h2 class="sec">YOUR OWN API KEYS</h2>
+      <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Not needed with a 128bit account. Only for running Tracker without one.</p>
+      <div id="services"></div>
+      ${web ? webAdvanced() : phoneAdvanced()}
+    </details>`;
+  bindImport(renderSync);
   renderColors($('#colors'));
   renderAlertSettings($('#alert-settings'), { toast });
-  await renderFamily($('#family'));
-  await renderPlatforms($('#platforms'), 'games');
-  await renderPlatforms($('#media-accounts'), 'media');
-  await renderServices($('#services'));
+  $('#import-list-file').addEventListener('click', importModal);
+  await Promise.all([
+    renderFamily($('#family')),
+    web ? null : renderHealth($('#health')),
+    renderPlatforms($('#platforms'), 'games'),
+    renderPlatforms($('#media-accounts'), 'media'),
+    renderServices($('#services')),
+  ]);
 
-  $('#key-form').addEventListener('submit', guard(async (e) => {
-    e.preventDefault();
-    const f = formData(e.target);
-    const k = await api('POST', '/keys', { name: f.name, scopes: f.preset.split(',') });
-    await renderConnect();
-    $('#new-key').innerHTML = `<p class="muted" style="font-size:13px">Copy this now — it won't be shown again:</p><div class="secret">${esc(k.key)}</div>`;
-  }));
-  $('#hook-form').addEventListener('submit', guard(async (e) => {
-    e.preventDefault();
-    const h = await api('POST', '/webhooks', formData(e.target));
-    await renderConnect();
-    $('#new-hook').innerHTML = `<p class="muted" style="font-size:13px">Signing secret (verify <code>X-128bit-Signature</code>) — shown once:</p><div class="secret">${esc(h.secret)}</div>`;
-  }));
-  view.querySelectorAll('[data-revoke]').forEach((b) => b.addEventListener('click', guard(async () => {
-    if (!confirm('Revoke this key? Apps using it stop working.')) return;
-    await api('DELETE', `/keys/${b.dataset.revoke}`); renderConnect();
-  })));
-  view.querySelectorAll('[data-toggle-hook]').forEach((b) => b.addEventListener('click', guard(async () => {
-    await api('PATCH', `/webhooks/${b.dataset.toggleHook}`, { active: b.dataset.active !== 'true' }); renderConnect();
-  })));
-  view.querySelectorAll('[data-del-hook]').forEach((b) => b.addEventListener('click', guard(async () => {
-    if (!confirm('Delete this webhook?')) return;
-    await api('DELETE', `/webhooks/${b.dataset.delHook}`); renderConnect();
-  })));
   $('#export').addEventListener('click', guard(async (e) => {
     e.preventDefault();
-    const data = await api('GET', '/export');
+    const data = await api('GET', '/export', undefined, { fresh: true });
+    if (!web) return api('POST', '/share-file', { name: `128bittracker-${todayStr()}.json`, text: JSON.stringify(data, null, 2) });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = `128bittracker-${todayStr()}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
+  }));
+  if (web) {
+    $('#key-form').addEventListener('submit', guard(async (e) => {
+      e.preventDefault();
+      const f = formData(e.target);
+      const k = await api('POST', '/keys', { name: f.name, scopes: f.preset.split(',') });
+      await renderSync();
+      $('#new-key').innerHTML = `<p class="muted" style="font-size:13px">Copy this now — it won't be shown again:</p><div class="secret">${esc(k.key)}</div>`;
+    }));
+    $('#hook-form').addEventListener('submit', guard(async (e) => {
+      e.preventDefault();
+      const h = await api('POST', '/webhooks', formData(e.target));
+      await renderSync();
+      $('#new-hook').innerHTML = `<p class="muted" style="font-size:13px">Signing secret (verify <code>X-128bit-Signature</code>) — shown once:</p><div class="secret">${esc(h.secret)}</div>`;
+    }));
+    view.querySelectorAll('[data-revoke]').forEach((b) => b.addEventListener('click', guard(async () => {
+      if (!confirm('Revoke this key? Apps using it stop working.')) return;
+      await api('DELETE', `/keys/${b.dataset.revoke}`); renderSync();
+    })));
+    view.querySelectorAll('[data-toggle-hook]').forEach((b) => b.addEventListener('click', guard(async () => {
+      await api('PATCH', `/webhooks/${b.dataset.toggleHook}`, { active: b.dataset.active !== 'true' }); renderSync();
+    })));
+    view.querySelectorAll('[data-del-hook]').forEach((b) => b.addEventListener('click', guard(async () => {
+      if (!confirm('Delete this webhook?')) return;
+      await api('DELETE', `/webhooks/${b.dataset.delHook}`); renderSync();
+    })));
+    return;
+  }
+  $('#up-check').addEventListener('click', guard(async () => {
+    $('#up-check').disabled = true;
+    try {
+      const u = await api('GET', '/app/update', undefined, { fresh: true });
+      $('#up-version').textContent = `This is v${u.current}`;
+      if (u.available) showUpdate(u, { force: true });
+      else toast(u.latest ? `UP TO DATE · v${u.current}` : 'NO RELEASES YET');
+    } finally {
+      $('#up-check').disabled = false;
+    }
+  }));
+  $('#sy-backup').addEventListener('click', guard(async () => {
+    $('#sy-backup').disabled = true;
+    await api('POST', '/sync/backup', {});
+    toast('BACKED UP');
+    await renderSync();
+  }));
+  $('#sy-restore').addEventListener('click', guard(async () => {
+    if (!confirm('Replace everything on this phone with the latest server backup?')) return;
+    const r = await api('POST', '/sync/restore', {});
+    toast(`RESTORED ${r.restored.trackers} TRACKERS · ${r.restored.items} ITEMS`);
+    await renderSync();
+  }));
+  $('#sync-form').addEventListener('submit', guard(async (e) => {
+    e.preventDefault();
+    const f = formData(e.target);
+    await api('PUT', '/sync/settings', { server_url: f.server_url, ...(f.api_key ? { api_key: f.api_key.trim() } : {}) });
+    toast('SAVED');
+    await renderSync();
+  }));
+  $('#sy-unlink')?.addEventListener('click', guard(async () => {
+    if (!confirm('Unlink this server? Your data stays on the phone.')) return;
+    await api('PUT', '/sync/settings', { server_url: '', api_key: '' });
+    await renderSync();
+  }));
+  $('#sy-run').addEventListener('click', guard(async () => {
+    $('#sy-run').disabled = true;
+    const r = await api('POST', '/sync/run', {});
+    toast(r.error ? `SYNC FAILED: ${r.error}` : `SYNCED · ${r.pulled} IN · ${r.pushed} OUT${r.backed_up ? ' · BACKED UP' : ''}`, !!r.error);
+    await renderSync();
   }));
 }
 
@@ -1418,13 +1747,13 @@ function importModal() {
       <li><b>Audible</b>: <code>audible library export</code> (audible-cli), OpenAudible → Export, or the Audible Library Extractor CSV</li>
       <li><b>Libby</b>: Shelf → Timeline → Actions → Export Timeline (JSON or CSV)</li>
       <li><b>Kindle</b>: Amazon "Request your data" → Kindle (the ReadingSession CSV, then Digital Items / ownership)</li>
-      <li><b>Audiobookshelf</b>: connect your server on the ${platform === 'web' ? 'Connect' : 'Sync'} tab</li>
+      <li><b>Audiobookshelf</b>: connect your server on the Sync tab</li>
       <li><b>Netflix</b>: Account → Download your personal information (ViewingActivity.csv), or Profile → Viewing activity → Download all</li>
       <li><b>Prime Video</b>: amazon.com/gp/privacycentral/dsar → Prime Video (Digital.PrimeVideo.Viewinghistory.csv)</li>
       <li><b>YouTube</b>: Google Takeout → YouTube → history, format JSON (watch-history.json)</li>
       <li><b>GOG Galaxy</b>: the GOG Galaxy export script's gameDB.csv</li>
       <li><b>Epic</b>: <code>legendary list --json</code>, or Heroic's legendary_library.json / timestamp.json</li>
-      <li><b>Steam / Xbox / PlayStation</b>: connect them on the ${platform === 'web' ? 'Connect' : 'Sync'} tab</li>
+      <li><b>Steam / Xbox / PlayStation</b>: connect them on the Sync tab</li>
     </ul>
     <label class="btn teal" style="cursor:pointer;margin-top:8px">CHOOSE FILE<input type="file" accept=".csv,.tsv,.xml,.json,text/csv,text/tab-separated-values,text/xml,application/xml,application/json" id="imp-file" hidden></label>
     <p class="muted" id="imp-status" style="font-size:13px;margin-top:12px">Re-importing the same file updates instead of duplicating.</p>`, (m, close) => {
@@ -1731,112 +2060,24 @@ async function renderHealth(el) {
   }));
 }
 
-// ---------- SYNC (Android) ----------
-async function renderSync() {
-  const s = await api('GET', '/sync/settings');
-  const when = (iso) => (iso ? new Date(iso).toLocaleString() : 'never');
-  view.innerHTML = `
-    <h1 class="view-title"><span class="t">SYNC</span></h1>
-    <p class="view-sub">Everything lives on this phone and works offline. Link a Tracker server to pull in 128bitplay and other 128bit apps, and send your streaks back out.</p>
-    <h2 class="sec">YOUR 128BIT ACCOUNT</h2>
-    <div id="family"></div>
-    ${ONE_ACCOUNT}
-    <h2 class="sec">HEALTH CONNECT</h2>
-    <div id="health"></div>
-    <h2 class="sec">GAME PLATFORMS (OPTIONAL)</h2>
-    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Pull in play time and 100% achievements: just your profile name, no keys.</p>
-    <div id="platforms"></div>
-    ${MOVING_IN}
-    <details class="advanced"><summary class="sec">ADVANCED</summary>
-    <h2 class="sec">YOUR OWN API KEYS</h2>
-    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Not needed with a 128bit account. Only for using Tracker without one.</p>
-    <div id="services"></div>
-    <h2 class="sec">TRACKER SERVER</h2>
-    <form id="sync-form">
-      <div class="field"><label for="sy-url">SERVER URL</label><input class="input" id="sy-url" name="server_url" type="url" inputmode="url" placeholder="https://tracker.example.com" value="${esc(s.server_url ?? '')}"></div>
-      <div class="field"><label for="sy-key">SYNC KEY</label><input class="input" id="sy-key" name="api_key" autocomplete="off" placeholder="${s.has_key ? 'saved (tb128_…) — paste to replace' : 'tb128_…'}"></div>
-      <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:14px">On the server: Connect → API keys → "phone sync". Paste the key here once.</p>
-      <div class="row"><button class="btn teal">SAVE</button>${s.server_url ? '<button type="button" class="btn ghost" id="sy-unlink">UNLINK</button>' : ''}</div>
-    </form>
-    <h2 class="sec">STATUS</h2>
-    <div class="kpis">
-      ${kpi('LAST SYNC', s.last_sync_at ? new Date(s.last_sync_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—', when(s.last_sync_at))}
-      ${kpi('PULLED', s.pulled_total ?? 0, 'events from other apps')}
-      ${kpi('SENT', s.pushed_total ?? 0, 'events to the server')}
-    </div>
-    ${s.last_error ? `<p class="nudge" style="margin-top:12px">Last error: ${esc(s.last_error)}</p>` : ''}
-    <div class="row" style="margin-top:16px"><button class="btn" id="sy-run" ${s.server_url && s.has_key ? '' : 'disabled'}>⟳ SYNC NOW</button></div>
-    <h2 class="sec">BACKUP</h2>
-    <p class="muted" style="margin-bottom:12px;line-height:1.6">${s.server_url ? `The server keeps your last 10 backups, made automatically whenever something changes. Last backup: <b style="color:var(--ink)">${when(s.last_backup_at)}</b>.` : 'Link a server to get automatic backups.'}</p>
-    <div class="row" style="margin-bottom:12px">
-      <button class="btn teal" id="sy-backup" ${s.server_url && s.has_key ? '' : 'disabled'}>⬆ BACK UP NOW</button>
-      <button class="btn ghost" id="sy-restore" ${s.server_url && s.has_key ? '' : 'disabled'}>⬇ RESTORE FROM SERVER</button>
-    </div>
-    <h2 class="sec">APP</h2>
-    <p class="muted" style="margin-bottom:12px">Updates come from GitHub Releases and install over this app, keeping your data.</p>
-    <div class="row" style="margin-bottom:12px"><button class="btn ghost" id="up-check">⟳ CHECK FOR UPDATES</button><span class="muted" id="up-version"></span></div>
-    </details>
-    <h2 class="sec">ALERTS</h2>
-    <div id="alert-settings"></div>
-    <h2 class="sec">🎨 COLOURS</h2>
-    <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:10px">Pick a colour for each kind (calendar, Continue, timeline) and for the app itself. Saved on this device.</p>
-    <div id="colors"></div>
-    <h2 class="sec">FILES</h2>
-    <div class="row"><button class="btn ghost" id="export">⬇ EXPORT JSON</button>${importButton()}</div>`;
-  bindImport(renderSync);
-  renderColors($('#colors'));
-  renderAlertSettings($('#alert-settings'), { toast });
-  await renderFamily($('#family'));
-  await renderHealth($('#health'));
-  await renderPlatforms($('#platforms'), 'games');
-  await renderPlatforms($('#media-accounts'), 'media');
-  await renderServices($('#services'));
-  $('#up-check').addEventListener('click', guard(async () => {
-    $('#up-check').disabled = true;
-    try {
-      const u = await api('GET', '/app/update');
-      $('#up-version').textContent = `This is v${u.current}`;
-      if (u.available) showUpdate(u, { force: true });
-      else toast(u.latest ? `UP TO DATE · v${u.current}` : 'NO RELEASES YET');
-    } finally {
-      $('#up-check').disabled = false;
-    }
-  }));
-  $('#sy-backup').addEventListener('click', guard(async () => {
-    $('#sy-backup').disabled = true;
-    await api('POST', '/sync/backup', {});
-    toast('BACKED UP');
-    await renderSync();
-  }));
-  $('#sy-restore').addEventListener('click', guard(async () => {
-    if (!confirm('Replace everything on this phone with the latest server backup?')) return;
-    const r = await api('POST', '/sync/restore', {});
-    toast(`RESTORED ${r.restored.trackers} TRACKERS · ${r.restored.items} ITEMS`);
-    await renderSync();
-  }));
-  $('#sync-form').addEventListener('submit', guard(async (e) => {
-    e.preventDefault();
-    const f = formData(e.target);
-    await api('PUT', '/sync/settings', { server_url: f.server_url, ...(f.api_key ? { api_key: f.api_key.trim() } : {}) });
-    toast('SAVED');
-    await renderSync();
-  }));
-  $('#sy-unlink')?.addEventListener('click', guard(async () => {
-    if (!confirm('Unlink this server? Your data stays on the phone.')) return;
-    await api('PUT', '/sync/settings', { server_url: '', api_key: '' });
-    await renderSync();
-  }));
-  $('#sy-run').addEventListener('click', guard(async () => {
-    $('#sy-run').disabled = true;
-    const r = await api('POST', '/sync/run', {});
-    toast(r.error ? `SYNC FAILED: ${r.error}` : `SYNCED · ${r.pulled} IN · ${r.pushed} OUT${r.backed_up ? ' · BACKED UP' : ''}`, !!r.error);
-    await renderSync();
-  }));
-  $('#export').addEventListener('click', guard(async () => {
-    const data = await api('GET', '/export');
-    await api('POST', '/share-file', { name: `128bittracker-${todayStr()}.json`, text: JSON.stringify(data, null, 2) });
-  }));
-}
+// ---------- global search ----------
+const search = initSearch({
+  api,
+  kindOf: (i) => itemKind(i) ?? (i.type === 'manga' ? 'comic' : i.type),
+  color: (k) => KIND_COLOR[k] ?? 'var(--muted)',
+  cover: coverHtml,
+  openItem: guard(async (id) => itemDetail(await api('GET', `/items/${id}`))),
+  openList: (id) => { state.libList = id; return go('library', curTab !== 'library', { force: true }); },
+  openSeries: guard(async (kind, name) => {
+    await go('stats', curTab !== 'stats');
+    await renderHistory(kind);
+    const g = [...panes.stats.querySelectorAll('.h-group')].find((x) => x.querySelector('.h-name')?.textContent === name);
+    g?.scrollIntoView({ block: 'start' });
+    g?.classList.add('pop');
+  }),
+  openTimeline: (q) => { state.tlQuery = q; return go('timeline', curTab !== 'timeline', { force: true }); },
+});
+$('#search-open').addEventListener('click', () => search.open());
 
 // An item by id: the NEW strip and the Android widget (tracker:open-item from mobile/src/main.js).
 const openItemById = guard(async (id) => {
@@ -1855,6 +2096,7 @@ async function boot() {
   }
   if (!META.authenticated) return showLogin();
   await finishWebOAuth();
+  mascot.mount($('#mascot'));
   go(current(), false);
   // Pull in what the other 128bit apps posted (the Android app does this in main.js).
   if (platform === 'web') {

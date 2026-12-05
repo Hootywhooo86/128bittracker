@@ -79,6 +79,6 @@ books in your book libraries (podcast libraries are skipped): finished → done,
 started → reading with `meta.pct` and `meta.position_sec`, series from the
 first series entry. Type `yes` in "Also add unstarted books?" to add the rest of
 the library as planned. Later syncs only touch books changed since the last
-one. Covers point at `{server}/api/items/{id}/cover?token=…`, so the token is part
-of the cover link: anyone who sees that link (say, on a public list) could use
-it. Use the token of a separate, listen-only Audiobookshelf user.
+one. Covers point at `{server}/api/items/{id}/cover` without your token
+(Audiobookshelf 2.17+ serves covers without signing in), so the token never
+leaves Tracker's settings.

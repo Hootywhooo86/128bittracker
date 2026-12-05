@@ -259,7 +259,7 @@ test('audiobookshelf: progress → audiobooks, merges with Audible by ASIN, incr
   const fresh = await syncConnector(c2, 'audiobookshelf');
   assert.equal(fresh.added, 2);
   const e2 = findByExternal(c2, 'audiobookshelf', 'li_ember');
-  assert.equal(e2.cover_url, 'https://abs.example.test/api/items/li_ember/cover?token=TOKEN123');
+  assert.equal(e2.cover_url, 'https://abs.example.test/api/items/li_ember/cover');
   assert.equal(e2.meta.series, 'Emberfall');
   assert.equal(e2.meta.series_position, '2');
   assert.equal(e2.meta.pct, 37);

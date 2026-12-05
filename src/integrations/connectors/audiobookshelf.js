@@ -107,7 +107,7 @@ export function toRow(it, p, base, token) {
     title,
     creator: authors ? authors.split(',')[0].trim() : null,
     year: Number(md.publishedYear) > 0 ? Number(md.publishedYear) : null,
-    cover_url: it.media?.coverPath ? `${base}/api/items/${encodeURIComponent(it.id)}/cover?token=${encodeURIComponent(token)}` : null,
+    cover_url: it.media?.coverPath ? `${base}/api/items/${encodeURIComponent(it.id)}/cover` : null,
     external_id: it.id,
     asin: md.asin || null,
     isbn: md.isbn || null,

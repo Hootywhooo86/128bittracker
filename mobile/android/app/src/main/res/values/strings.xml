@@ -4,4 +4,7 @@
     <string name="title_activity_main">128bit Tracker</string>
     <string name="package_name">app.bit128.tracker</string>
     <string name="custom_url_scheme">app.bit128.tracker</string>
+    <string name="widget_continue_label">Continue</string>
+    <string name="widget_continue_description">The top 3 things you\'re watching, reading or playing, with progress</string>
+    <string name="widget_continue_empty">Start something in 128bitPlay and it shows up here.</string>
 </resources>

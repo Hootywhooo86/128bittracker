@@ -15,8 +15,7 @@ import { cloudSync, cloudStatus, cloudEnabled, cloudOwner, setProfile } from './
 import { refreshConnections } from './hub.js';
 import { writeBack } from './writeback.js';
 import { tx } from '../db/tx.js';
-// Shared with the web app's timeline (public/ is plain browser JS, no Node imports).
-import { sittingMinutes, sittingMins } from '../../public/sitting.js';
+import { titleFor, familySource } from './family-titles.js';
 
 // The family project. Its publishable key is meant to be public; the tables
 // are only reachable through the family functions, per signed-in user.
@@ -225,35 +224,15 @@ async function rpc(ctx, fn, args) {
 /** A family event → the 128bit envelope Tracker stores. */
 export function fromFamily(e) {
   const d = e.data ?? {};
-  const app = String(e.app ?? 'custom');
   return {
     id: String(e.id),
     type: String(e.type),
-    source: /^[a-z0-9_.-]+$/.test(app) ? (app.startsWith('128bit') || app === 'custom' ? app : `128bit${app}`) : 'custom',
+    // play → 128bitplay, bitrecipe → 128bitrecipe (see family-titles.js).
+    source: familySource(e.app),
     occurred_at: new Date(Number(e.at) || Date.now()).toISOString(),
     title: titleFor(e.type, d, new Date(Number(e.at) || Date.now()).toISOString()),
     data: d,
   };
-}
-
-const mins = sittingMins;
-// " · 23 min · 12% → 37%" or " · 41 min · ✓ finished". Minutes from the start/stop
-// positions when Play's tick count is short (screen off), see public/sitting.js.
-const sitting = (d, endAt) => `${sittingMinutes(d, endAt) ? ` · ${mins(sittingMinutes(d, endAt))}` : ''}${d.finished ? ' · ✓ finished' : d.to_pct != null ? ` · ${d.from_pct != null && d.from_pct !== d.to_pct ? `${d.from_pct}% → ` : ''}${d.to_pct}%` : ''}`;
-
-function titleFor(type, d, endAt = null) {
-  switch (type) {
-    case 'book.finished': return `📚 Finished ${d.title}${d.author ? ` by ${d.author}` : ''}`;
-    case 'movie.watched': return `🎬 Watched ${d.title}`;
-    case 'episode.watched': return `📺 ${d.show}${d.episode ? ` · ${d.episode}` : ''}`;
-    case 'chapter.read': return `💥 Read ${d.comic}`;
-    case 'watch.session': return `${d.kind === 'movie' ? '🎬' : '▶'} ${d.kind === 'movie' ? d.title : `${d.show}${d.episode ? ` · ${d.episode}` : ''}`}${sitting(d, endAt)}`;
-    case 'listen.session': return `🎧 ${d.title}${sitting(d, endAt)}`;
-    case 'read.session': return `💥 ${d.comic}${d.chapter ? ` · ${d.chapter}` : ''}${d.minutes ? ` · ${mins(d.minutes)}` : ''}${d.chapters ? ` · ${d.chapters} chapter${d.chapters === 1 ? '' : 's'} read` : ''}`;
-    case 'workout.logged': return `💪 ${d.name ?? 'Workout'}${d.minutes ? ` · ${d.minutes} min` : ''}`;
-    case 'health.day': return `❤️ ${d.steps != null ? `${Number(d.steps).toLocaleString()} steps` : 'Health'}${d.sleepMinutes != null ? ` · ${Math.round(d.sleepMinutes / 6) / 10}h sleep` : ''}`;
-    default: return d.title ?? d.name ?? d.text ?? null;
-  }
 }
 
 /** Tracker's own event → a family event. */
@@ -285,6 +264,8 @@ async function pull(ctx) {
   let applied = 0;
   const seqBefore = maxOwnSeq(ctx);
   tx(ctx.db, () => {
+    // Pulled before 'bitrecipe' mapped to 128bitrecipe: they were stored as 128bitbitrecipe.
+    ctx.db.prepare("UPDATE events SET source = '128bit' || substr(source, 10) WHERE source LIKE '128bitbit_%'").run();
     for (const ev of theirs) {
       try {
         // With the cloud library on, the cloud applies Play's watches itself

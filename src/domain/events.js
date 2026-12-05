@@ -79,7 +79,7 @@ export function createEventBus(db, { onCommit } = {}) {
   return { record, emit, flush, track };
 }
 
-export function listEvents(db, { before, after, type, source, limit = 50 } = {}) {
+export function listEvents(db, { before, after, type, source, q, limit = 50 } = {}) {
   const where = [];
   const args = [];
   if (before) { where.push('occurred_at < ?'); args.push(before); }
@@ -90,6 +90,12 @@ export function listEvents(db, { before, after, type, source, limit = 50 } = {})
     else { where.push('type = ?'); args.push(type); }
   }
   if (source) { where.push('source = ?'); args.push(source); }
+  // q: words to find in the title or the event's data (every word must match).
+  for (const word of String(q ?? '').trim().split(/\s+/).filter(Boolean).slice(0, 5)) {
+    const like = `%${word.toLowerCase().replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+    where.push("(lower(coalesce(title, '')) LIKE ? ESCAPE '\\' OR lower(payload) LIKE ? ESCAPE '\\')");
+    args.push(like, like);
+  }
   const n = Math.min(Math.max(Number(limit) || 50, 1), 500);
   const rows = db
     .prepare(`SELECT * FROM events ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY occurred_at DESC LIMIT ${n}`)

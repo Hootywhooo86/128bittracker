@@ -1,6 +1,7 @@
 // Routes shared by the server and the Android app (which runs them
 // in-process against its on-device database). No Node-only imports.
 import { HttpError } from './errors.js';
+import { rawBody } from './router.js';
 import * as trackers from '../domain/trackers.js';
 import * as library from '../domain/library.js';
 import * as stats from '../domain/stats.js';
@@ -13,12 +14,15 @@ import { searchTitles, showSeasons } from '../integrations/metadata.js';
 import { importFile } from '../integrations/imports.js';
 import * as family from '../integrations/family-account.js';
 import { upcoming } from '../integrations/calendar.js';
+import { upcomingIcs } from '../integrations/ics.js';
+import * as alerts from '../integrations/alerts.js';
 import * as hub from '../integrations/hub.js';
 import * as health from '../integrations/health.js';
 import { localStarterLists } from '../integrations/starter-lists.js';
 import { episodeTracker, episodesFor, trackerView } from '../integrations/episodes.js';
 import { seriesHistory } from '../integrations/series.js';
 import { isShow, setSeasonProgress } from '../domain/seasons.js';
+import { fillHltb } from '../integrations/hltb.js';
 
 export const API_VERSION = '1';
 
@@ -66,6 +70,8 @@ export function addCoreRoutes(r, ctx) {
   r.post('/api/v1/items/:id/sessions', 'write', ({ params, body }) => [201, library.addSession(ctx, id(params), body ?? {})]);
   // A show's seasons and episodes (TVmaze / TMDB / AniList) with what you've watched;
   // POST { season, upto } ticks that season up to that episode (0 = none).
+  // HowLongToBeat for one game: { hltb: { main, extra, completionist }, hours_left }. Never fails.
+  r.post('/api/v1/items/:id/hltb', 'write', ({ params }) => fillHltb(ctx, id(params)));
   r.get('/api/v1/items/:id/episodes', 'read', ({ params, query }) => episodeTracker(ctx, id(params), { refresh: query.refresh === '1' }));
   r.post('/api/v1/items/:id/episodes', 'write', async ({ params, body }) => {
     const item = library.getItem(ctx, id(params));
@@ -101,6 +107,8 @@ export function addCoreRoutes(r, ctx) {
 
   // --- timeline (read) ------------------------------------------------------------
   r.get('/api/v1/events', 'read', ({ query }) => listEvents(db, query));
+  // Which apps have posted, for the timeline's app chips.
+  r.get('/api/v1/events/sources', 'read', () => db.prepare('SELECT source, COUNT(*) AS n FROM events GROUP BY source ORDER BY n DESC').all());
 
   // --- Health Connect (the Android app reads it, any client may post) ---------------
   r.get('/api/v1/health', 'read', () => health.healthStatus(ctx));
@@ -123,6 +131,7 @@ export function addCoreRoutes(r, ctx) {
   r.put('/api/v1/connectors/:name', 'write', ({ params, body }) => connectors.configureConnector(ctx, params.name, body ?? {}));
   r.delete('/api/v1/connectors/:name', 'write', ({ params }) => (connectors.removeConnector(ctx, params.name), [204]));
   r.post('/api/v1/connectors/:name/sync', 'write', ({ params }) => connectors.syncConnector(ctx, params.name));
+  r.post('/api/v1/connectors/:name/signin', 'write', ({ params, body }) => connectors.signInConnector(ctx, params.name, body ?? {}));
   r.get('/api/v1/services', 'read', () => services.listServices(ctx));
   r.put('/api/v1/services/:name', 'write', ({ params, body }) => services.configureService(ctx, params.name, body ?? {}));
   r.get('/api/v1/search', 'read', ({ query }) => searchTitles(ctx, query));
@@ -141,6 +150,13 @@ export function addCoreRoutes(r, ctx) {
   r.post('/api/v1/connect/start', 'write', ({ body }) => hub.connectStart(ctx, body ?? {}));
   r.post('/api/v1/connect/disconnect', 'write', ({ body }) => hub.connectRemove(ctx, body ?? {}));
   r.get('/api/v1/calendar', 'read', ({ query }) => upcoming(ctx, { refresh: query.refresh === '1' }));
+  // The Upcoming calendar for Google Calendar & co (all-day events, stable UIDs).
+  // On the server, a read-only API key also works as ?key= (routes.js) so calendars can subscribe.
+  r.get('/api/v1/calendar.ics', 'read', async () => rawBody(upcomingIcs(await upcoming(ctx)), 'text/calendar; charset=utf-8', '128bit-tracker-upcoming.ics'));
+  // Release alerts: new episodes of what you watch, next books of series you read.
+  r.get('/api/v1/alerts', 'read', async () => ({ settings: alerts.alertSettings(ctx), ...(await alerts.releaseAlerts(ctx)) }));
+  r.post('/api/v1/alerts/seen', 'write', ({ body }) => alerts.markAlertsSeen(ctx, body?.keys ?? []));
+  r.put('/api/v1/alerts/settings', 'write', ({ body }) => alerts.setAlertSettings(ctx, body ?? {}));
   r.get('/api/v1/trophies', 'read', () => ({ trophies: trophies.listTrophies(ctx), counts: trophies.trophyCounts(ctx), kinds: trophies.TROPHIES }));
   r.get('/api/v1/export', 'read', () => exportAll(db));
   r.post('/api/v1/import', 'write', ({ body }) => importAll(db, body));

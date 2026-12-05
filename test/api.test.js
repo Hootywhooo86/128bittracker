@@ -242,3 +242,20 @@ test('golden trophies: one per finished movie / show season / anime, 100% games'
   const { body: list } = await call('GET', '/api/v1/items?type=anime');
   assert.equal(list[0].trophy_kind, 'anime');
 });
+
+test('events can be searched with q (title or data, every word)', async () => {
+  const { body: key } = await call('POST', '/api/v1/keys', { name: 'search', scopes: ['ingest'] });
+  const posted = await call('POST', '/api/v1/events', [
+    { id: 'q-1', type: 'game.session', data: { game: { id: 'zq', title: 'Zelda Quest' }, minutes: 10 } },
+    { id: 'q-2', type: 'game.session', data: { game: { id: 'mq', title: 'Metroid Quest' }, minutes: 5 } },
+  ], { authorization: `Bearer ${key.key}` });
+  assert.ok(posted.status < 300);
+  const { body: one } = await call('GET', '/api/v1/events?q=zelda');
+  assert.deepEqual(one.map((e) => e.id), ['q-1']);
+  const { body: both } = await call('GET', '/api/v1/events?q=QUEST&type=game.session');
+  assert.ok(['q-1', 'q-2'].every((id) => both.some((e) => e.id === id)));
+  const { body: words } = await call('GET', '/api/v1/events?q=metroid%20quest');
+  assert.deepEqual(words.map((e) => e.id), ['q-2']);
+  const { body: none } = await call('GET', '/api/v1/events?q=100%25_');
+  assert.equal(none.length, 0);
+});

@@ -26,3 +26,9 @@ export function createRouter() {
     },
   };
 }
+
+/**
+ * A non-JSON response (the .ics feed): the server writes `body` as is with this
+ * content type; the phone's in-process transport hands the object to the UI.
+ */
+export const rawBody = (body, contentType, filename = null) => ({ __raw: { body: String(body), content_type: contentType, filename } });

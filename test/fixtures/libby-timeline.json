@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "timeline": [
+    { "cover": { "contentType": "image/jpeg", "url": "https://example.com/libby/1001.jpg", "color": "#334455", "format": "ebook" },
+      "title": { "text": "The Glass Orchard", "url": "https://share.libbyapp.com/title/1001", "titleId": "1001" },
+      "author": "Hollis Wren", "publisher": { "text": "Harbor House", "id": "9", "url": "" }, "isbn": "9780000001001",
+      "timestamp": 1704103200000, "activity": "Borrowed", "details": "", "library": { "text": "Riverbend Public Library", "key": "riverbend", "url": "" } },
+    { "cover": { "url": "https://example.com/libby/1001.jpg", "format": "ebook" },
+      "title": { "text": "The Glass Orchard", "titleId": "1001" }, "author": "Hollis Wren", "isbn": "9780000001001",
+      "timestamp": 1705312800000, "activity": "Returned", "details": "", "library": { "text": "Riverbend Public Library" } },
+    { "cover": { "url": "https://example.com/libby/2002.jpg", "format": "audiobook" },
+      "title": { "text": "Northbound Signals", "titleId": "2002" }, "author": "Ade Kowalczyk", "isbn": "9780000002002",
+      "timestamp": 1706522400000, "activity": "Borrowed", "details": "21 days", "library": { "text": "Riverbend Public Library" } },
+    { "cover": { "url": "https://example.com/libby/2002.jpg", "format": "audiobook" },
+      "title": { "text": "Northbound Signals", "titleId": "2002" }, "author": "Ade Kowalczyk", "isbn": "9780000002002",
+      "timestamp": 1708336800000, "activity": "Returned", "details": "", "library": { "text": "Riverbend Public Library" } },
+    { "cover": { "url": "https://example.com/libby/2002.jpg", "format": "audiobook" },
+      "title": { "text": "Northbound Signals", "titleId": "2002" }, "author": "Ade Kowalczyk", "isbn": "9780000002002",
+      "timestamp": 1709546400000, "activity": "Borrowed", "details": "", "library": { "text": "Riverbend Public Library" } },
+    { "cover": { "url": "https://example.com/libby/3003.jpg", "format": "ebook" },
+      "title": { "text": "Field Notes on Moss", "titleId": "3003" }, "author": "Ines Albrecht", "isbn": "9780000003003",
+      "timestamp": 1710756000000, "activity": "Placed on hold", "details": "", "library": { "text": "Riverbend Public Library" } }
+  ]
+}

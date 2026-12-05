@@ -9,6 +9,7 @@
 
 export type FamilyApp =
   | 'play' | 'tracker' | 'fit' | 'gold' | 'music' | 'fantasy' | 'trip' | 'life'
+  | 'bitrecipe' | 'bitschool' | 'bitcalendar' | 'bitmeds' | 'sports' | 'wallet'
   /** Posted with a personal key from outside apps (Zapier, Tasker, Shortcuts…). Any name works. */
   | 'custom' | (string & {});
 
@@ -36,6 +37,21 @@ export type FamilyEventData = {
   'habit.completed': { tracker: string; value?: number; unit?: string };
   'streak.milestone': { tracker: string; days: number };
   'streak.frozen': { tracker: string };
+  // 128bitrecipe (feed app 'bitrecipe' → source 128bitrecipe). Field names vary: titles read them defensively.
+  'recipe.cooked': { recipe?: string | { title?: string }; title?: string; servings?: number };
+  'recipe.saved': { recipe?: string; title?: string; name?: string };
+  'recipe.scraped': { recipe?: string; title?: string; site?: string };
+  'xp.earned': { xp?: number; amount?: number; reason?: string };
+  'badge.unlocked': { badge?: string | { name?: string }; title?: string };
+  'level.up': { level?: number };
+  // 128bitschool
+  'reading.session': { book?: string; title?: string; minutes?: number; seconds?: number; pages?: number; child?: string };
+  'worksheet.done': { title?: string; subject?: string; score?: number; total?: number; child?: string };
+  'placement.done': { subject?: string; level?: string; grade?: string; child?: string };
+  // 128bitcalendar
+  'event.created': { title?: string; start?: string; date?: string };
+  // 128bitmeds
+  'med.taken': { name?: string; med?: string; dose?: string };
   // Siblings (planned, names from the family brief)
   'budget.updated': { name: string };
   'track.played': { title: string; artist?: string };

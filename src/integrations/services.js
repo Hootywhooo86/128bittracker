@@ -16,6 +16,11 @@ export const SERVICES = {
       { key: 'client_secret', label: 'Twitch Client Secret', secret: true, required: true },
     ],
   },
+  simkl: {
+    label: 'Simkl (shows, anime, movies)',
+    help: 'Free at simkl.com/settings/developer → New app (redirect URL urn:ietf:wg:oauth:2.0:oob). Paste its Client ID; then sign in to Simkl with a code under Moving from another tracker → Simkl.',
+    fields: [{ key: 'client_id', label: 'Simkl Client ID', required: true }],
+  },
 };
 
 const k = (name) => `svc.${name}`;

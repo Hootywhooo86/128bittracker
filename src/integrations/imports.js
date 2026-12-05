@@ -4,22 +4,36 @@
 //   StoryGraph     export CSV                → books
 //   Letterboxd     watched / diary / ratings → movies (finished, rating)
 //   MyAnimeList    anime or manga XML export → anime / manga (status, progress, score)
+//   Audible, Libby, Kindle                   → books / audiobooks (see book-imports.js)
+//   Netflix, Prime Video, YouTube, GOG Galaxy, Epic → imports-watch.js
 //
 // Re-importing the same file is safe: rows are keyed by the service's own id.
 import { HttpError } from '../api/errors.js';
 import { createItem, findByExternal, updateItem } from '../domain/library.js';
 import { tx } from '../db/tx.js';
+import { bookMerger, detectBookImport } from './book-imports.js';
+import { importWatchPlay } from './imports-watch.js';
 
-export function importFile(ctx, { text, filename = '' } = {}) {
+export function importFile(ctx, { text, filename = '', profile = null } = {}) {
   const body = String(text ?? '').replace(/^﻿/, '');
   if (!body.trim()) throw new HttpError(400, 'the file is empty');
+  // Netflix, Prime Video, YouTube, GOG Galaxy, Epic (imports-watch.js).
+  const watched = importWatchPlay(ctx, { text: body, filename, profile });
+  if (watched) return watched;
   const parsed = detect(body, filename);
-  if (!parsed) throw new HttpError(400, 'not a Goodreads, StoryGraph, Letterboxd or MyAnimeList export');
+  if (!parsed) throw new HttpError(400, 'not a Goodreads, StoryGraph, Letterboxd, MyAnimeList, Audible, Libby or Kindle export');
 
   const result = { format: parsed.format, added: 0, updated: 0, skipped: 0, trophies: 0 };
   tx(ctx.db, () => {
+    const merge = parsed.merge ? bookMerger(ctx, parsed.source) : null;
     for (const row of parsed.rows) {
       if (!row.title) { result.skipped++; continue; }
+      if (merge) {
+        const r = merge(row);
+        if (r.created) result.added++; else result.updated++;
+        if (r.item.new_trophy) result.trophies++;
+        continue;
+      }
       const existing = row.external_id ? findByExternal(ctx, parsed.source, row.external_id) : null;
       const fields = {
         type: row.type,
@@ -45,6 +59,9 @@ export function importFile(ctx, { text, filename = '' } = {}) {
       if (row.finished_at && item.status === 'done') {
         ctx.db.prepare('UPDATE items SET finished_at = ? WHERE id = ?').run(row.finished_at, item.id);
       }
+      if (row.started_at && (item.status === 'done' || item.status === 'active')) {
+        ctx.db.prepare('UPDATE items SET started_at = ? WHERE id = ?').run(row.started_at, item.id);
+      }
       if (item.new_trophy) result.trophies++;
     }
   });
@@ -53,6 +70,8 @@ export function importFile(ctx, { text, filename = '' } = {}) {
 
 function detect(text, filename) {
   if (/<myanimelist>/i.test(text)) return mal(text);
+  const books = detectBookImport(text, filename);
+  if (books) return books;
   const rows = parseCsv(text);
   if (!rows.length) return null;
   const h = rows[0].map((c) => c.trim().toLowerCase());
@@ -65,7 +84,7 @@ function detect(text, filename) {
 }
 
 /** RFC 4180-ish CSV: quotes, doubled quotes, commas and newlines inside quotes. */
-export function parseCsv(text) {
+export function parseCsv(text, sep = ',') {
   const rows = [];
   let row = [];
   let cell = '';
@@ -77,7 +96,7 @@ export function parseCsv(text) {
       else if (ch === '"') quoted = false;
       else cell += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === sep) { row.push(cell); cell = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
       row.push(cell); rows.push(row); row = []; cell = '';
@@ -126,16 +145,29 @@ function storygraph(records) {
   return {
     format: 'StoryGraph',
     source: 'storygraph',
-    rows: records.map((r) => ({
-      type: 'book',
-      external_id: r['isbn/uid'] || `${r.title}|${r.authors}`,
-      title: r.title,
-      creator: r.authors?.split(',')[0]?.trim(),
-      status: status[r['read status']] ?? 'planned',
-      rating: tenPoint(r['star rating']),
-      review: r.review || null,
-      finished_at: isoDate(r['last date read'] || r['dates read']),
-    })),
+    rows: records.map((r) => {
+      // Dates Read: "2024/02/01-2024/02/10" (several reads separated by commas); Format: audio, digital, paperback…
+      const reads = (r['dates read'] || '').split(',').map((x) => x.trim()).filter(Boolean);
+      const lastRead = reads.at(-1)?.split('-') ?? [];
+      const format = (r.format || '').toLowerCase();
+      const meta = {};
+      if (format === 'audio' || format === 'audiobook') meta.format = 'audiobook';
+      else if (format === 'digital' || format === 'ebook') meta.format = 'ebook';
+      if (r['isbn/uid'] && /^[0-9X-]{10,17}$/i.test(r['isbn/uid'])) meta.isbn = r['isbn/uid'];
+      if (num(r['read count']) > 1) meta.read_count = num(r['read count']);
+      return {
+        type: 'book',
+        external_id: r['isbn/uid'] || `${r.title}|${r.authors}`,
+        title: r.title,
+        creator: r.authors?.split(',')[0]?.trim(),
+        status: status[r['read status']] ?? 'planned',
+        rating: tenPoint(r['star rating']),
+        review: r.review || null,
+        meta,
+        started_at: lastRead.length > 1 ? isoDate(lastRead[0]) : null,
+        finished_at: isoDate(r['last date read'] || lastRead.at(-1)),
+      };
+    }),
   };
 }
 

@@ -348,6 +348,100 @@ const ICONS = {
     '.dd.dddd.##.',
     '....dddd....',
   ],
+  // 128bit family apps
+  chef: [
+    '...##..##...',
+    '..########..',
+    '.##########.',
+    '############',
+    '############',
+    '.##########.',
+    '..########..',
+    '..#hhhhhh#..',
+    '..########..',
+    '..#hhhhhh#..',
+    '..########..',
+  ],
+  pencil: [
+    '.........kk.',
+    '........kyyk',
+    '.......k##yk',
+    '......k###k.',
+    '.....k###k..',
+    '....k###k...',
+    '...k###k....',
+    '..k###k.....',
+    '.khh#k......',
+    '.khhk.......',
+    '.kkk........',
+  ],
+  pill: [
+    '.......###..',
+    '......#####.',
+    '.....###h###',
+    '....###h####',
+    '...########.',
+    '..dd#####...',
+    '.dddd##.....',
+    'ddddd.......',
+    'dhddd.......',
+    'dhdd........',
+    '.dd.........',
+  ],
+  ball: [
+    '....####....',
+    '..##kk####..',
+    '.#k####kk##.',
+    '.#k###k##k#.',
+    '##kk#k###k##',
+    '####k#####k#',
+    '#k###kkkk###',
+    '#k##k####k##',
+    '.#k#k####k#.',
+    '.##kk###k##.',
+    '..####kk##..',
+    '....####....',
+  ],
+  coin: [
+    '...######...',
+    '..#yyyyyy#..',
+    '.#yyhhhhyy#.',
+    '#yyhyyyyhyy#',
+    '#yhyy##yyhy#',
+    '#yhy#yyyyhy#',
+    '#yhyy##yyhy#',
+    '#yhyyyy#yhy#',
+    '#yhyy##yyhy#',
+    '#yyhyyyyhyy#',
+    '.#yyhhhhyy#.',
+    '..########..',
+  ],
+  dumbbell: [
+    '',
+    '',
+    '.##......##.',
+    '.##......##.',
+    '###......###',
+    '############',
+    '############',
+    '###......###',
+    '.##......##.',
+    '.##......##.',
+  ],
+  search: [
+    '...####.....',
+    '.##....##...',
+    '.#.hh...#...',
+    '#..h.....#..',
+    '#........#..',
+    '#........#..',
+    '.#......#...',
+    '.##....##...',
+    '...####.##..',
+    '.........##.',
+    '..........##',
+    '...........#',
+  ],
   star: [
     '.....##.....',
     '.....##.....',
@@ -390,11 +484,16 @@ export const PX_ICONS = Object.keys(ICONS);
  * (12 → 12, 24, 36, 48). `color` is any CSS colour (vars too); default currentColor.
  */
 export function pxIcon(name, size = 24, color = 'currentColor', { cls = '', label = '' } = {}) {
-  const { grid, out } = rects(ICONS[name] ? name : 'other');
-  const fill = (t) => (t === '#' ? color : t === 'd' ? color : TONES[t]);
-  const body = out.map(([x, y, w, t]) => `<rect x="${x}" y="${y}" width="${w}" height="1" fill="${fill(t)}"${t === 'd' ? ' fill-opacity=".45"' : ''}/>`).join('');
+  const { grid, body } = pxIconRects(name, color);
   const a11y = label ? `role="img" aria-label="${label.replace(/"/g, '&quot;')}"` : 'aria-hidden="true"';
   return `<svg class="pxi${cls ? ' ' + cls : ''}" viewBox="0 0 ${grid} ${grid}" width="${size}" height="${size}" shape-rendering="crispEdges" ${a11y}>${body}</svg>`;
+}
+
+/** An icon's bare rects (in grid units) and its grid size, to place inside another SVG. */
+export function pxIconRects(name, color = 'currentColor') {
+  const { grid, out } = rects(ICONS[name] ? name : 'other');
+  const fill = (t) => (t === '#' || t === 'd' ? color : TONES[t]);
+  return { grid, body: out.map(([x, y, w, t]) => `<rect x="${x}" y="${y}" width="${w}" height="1" fill="${fill(t)}"${t === 'd' ? ' fill-opacity=".45"' : ''}/>`).join('') };
 }
 
 // Library item types (and audiobooks) → their icon.

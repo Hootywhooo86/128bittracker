@@ -11,6 +11,7 @@ import { Browser } from '@capacitor/browser';
 import { familyAdopt } from '../../src/integrations/family-account.js';
 import { createSync } from './sync.js';
 import { createReminders } from './reminders.js';
+import { createWidget } from './widget.js';
 import { createUpdates } from './updates.js';
 import { connectHealth, pullHealth, openHealthSettings } from './health.js';
 import { setHealthEnabled } from '../../src/integrations/health.js';
@@ -49,8 +50,9 @@ function boot() {
       }
     } catch { /* no storage */ }
     const sync = createSync(ctx, { scheduleSave: store.scheduleSave });
-    const reminders = createReminders(ctx);
+    const reminders = createReminders(ctx, { scheduleSave: store.scheduleSave });
     const updates = createUpdates();
+    const widget = createWidget(ctx);
     const r = createRouter();
 
     r.get('/api/v1', null, () => ({ ...metaInfo(), platform, authenticated: true, password_required: false }));
@@ -98,7 +100,7 @@ function boot() {
     r.post('/api/v1/share-file', null, async ({ body }) => {
       const name = String(body?.name ?? 'export.json').replace(/[^\w.-]+/g, '_');
       const { uri } = await Filesystem.writeFile({ path: name, data: String(body?.text ?? ''), directory: Directory.Cache, encoding: Encoding.UTF8 });
-      await Share.share({ title: name, url: uri, dialogTitle: 'Save your Tracker export' });
+      await Share.share({ title: name, url: uri, dialogTitle: String(body?.title ?? 'Save your Tracker export') });
       return [204];
     });
 
@@ -112,14 +114,14 @@ function boot() {
       return res;
     };
 
-    return { r, store, sync, reminders, updates };
+    return { r, store, sync, reminders, updates, widget };
   })();
   return booting;
 }
 
 /** Same contract as the web transport: resolves { status, data }. */
 export async function request(method, path, body) {
-  const { r, store, sync, reminders } = await boot();
+  const { r, store, sync, reminders, widget } = await boot();
   const url = new URL('http://device/api/v1' + path);
   try {
     const { route, params, pathMatched } = r.match(method, url.pathname);
@@ -135,7 +137,10 @@ export async function request(method, path, body) {
     if (method !== 'GET') {
       const bookkeeping = /^\/api\/v1\/(sync|app|family)\//.test(url.pathname) || url.pathname === '/api/v1/share-file';
       if (!bookkeeping || (url.pathname === '/api/v1/family/sync' && data?.pulled)) sync.markDirty();
-      reminders.refresh();
+      // New releases may have come in, or alerts were switched on/off.
+      if (url.pathname === '/api/v1/alerts/settings' || (url.pathname === '/api/v1/family/sync' && data?.pulled)) reminders.checkAlerts();
+      else reminders.refresh();
+      widget.refresh();
       store.scheduleSave();
     }
     return { status, data: data ?? null };

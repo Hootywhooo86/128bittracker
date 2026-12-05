@@ -1,0 +1,20 @@
+{
+  "results": [
+    { "id": "li_lantern", "libraryId": "lib_books", "mediaType": "book", "addedAt": 1700000000000, "updatedAt": 1700000000000,
+      "media": { "coverPath": "/metadata/items/li_lantern/cover.jpg", "duration": 38520.4,
+        "metadata": { "title": "The Lantern Keeper", "subtitle": "Emberfall, Book 1",
+          "authors": [{ "id": "au1", "name": "Mira Okonkwo" }, { "id": "au2", "name": "Jun Halvorsen" }],
+          "narrators": ["Paul Esterly"], "series": [{ "id": "se1", "name": "Emberfall", "sequence": "1" }],
+          "publishedYear": "2021", "asin": "B0TESTAA01", "isbn": null } } },
+    { "id": "li_ember", "libraryId": "lib_books", "mediaType": "book", "addedAt": 1700000000000, "updatedAt": 1700000000000,
+      "media": { "coverPath": "/metadata/items/li_ember/cover.jpg", "duration": 42060,
+        "metadata": { "title": "The Ember Road", "authors": [{ "id": "au1", "name": "Mira Okonkwo" }], "narrators": ["Paul Esterly"],
+          "series": [{ "id": "se1", "name": "Emberfall", "sequence": "2" }], "publishedYear": "2022", "asin": "B0TESTAA02" } } },
+    { "id": "li_unstarted", "libraryId": "lib_books", "mediaType": "book", "addedAt": 1700000000000, "updatedAt": 1700000000000,
+      "media": { "coverPath": null, "duration": 20000,
+        "metadata": { "title": "Hollow Season", "authors": [{ "id": "au3", "name": "Bea Lindqvist" }], "narrators": [], "series": [], "publishedYear": "2019", "asin": null } } }
+  ],
+  "total": 3,
+  "limit": 100,
+  "page": 0
+}

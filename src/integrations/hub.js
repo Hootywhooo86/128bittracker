@@ -1,5 +1,5 @@
 // 128bit Connect (supabase/functions/connect): one-tap sign-in to AniList,
-// Trakt and MyAnimeList, and lookups with 128bit's own keys (TMDB, Steam,
+// Trakt, MyAnimeList and Spotify, and lookups with 128bit's own keys (TMDB, Steam,
 // Last.fm, IGDB, RetroAchievements…) so nobody has to make their own.
 //
 // routedFetch(ctx) is a drop-in fetch for connectors and search: a request to
@@ -16,8 +16,9 @@ const kvGet = (ctx, k) => {
 const kvPut = (ctx, k, v) =>
   ctx.db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, JSON.stringify(v));
 
-export const OAUTH_SERVICES = { anilist: 'AniList', trakt: 'Trakt', mal: 'MyAnimeList' };
-const OAUTH_HOSTS = { 'graphql.anilist.co': 'anilist', 'api.trakt.tv': 'trakt', 'api.myanimelist.net': 'mal' };
+export const OAUTH_SERVICES = { anilist: 'AniList', trakt: 'Trakt', mal: 'MyAnimeList', spotify: 'Spotify' };
+const OAUTH_HOSTS = { 'graphql.anilist.co': 'anilist', 'api.trakt.tv': 'trakt', 'api.myanimelist.net': 'mal', 'api.spotify.com': 'spotify' };
+const oauthList = () => Object.keys(OAUTH_SERVICES).join(', ');
 
 /** Which keyed service a request is for, if it carries no key of its own. */
 function keylessService(url, headers) {
@@ -99,7 +100,7 @@ export async function hubStatus(ctx) {
 }
 
 export async function connectStart(ctx, { service, return_to } = {}) {
-  if (!OAUTH_SERVICES[service]) throw new HttpError(400, 'service is anilist, trakt or mal');
+  if (!OAUTH_SERVICES[service]) throw new HttpError(400, `service is one of ${oauthList()}`);
   if (!hubOn(ctx)) throw new HttpError(400, 'sign in to your 128bit account first (Sync → 128bit family account)');
   const res = await call(ctx, '/start', { service, return_to });
   if (!res.ok) throw new HttpError(res.status === 503 ? 503 : 502, await errorOf(res));
@@ -107,7 +108,7 @@ export async function connectStart(ctx, { service, return_to } = {}) {
 }
 
 export async function connectRemove(ctx, { service } = {}) {
-  if (!OAUTH_SERVICES[service]) throw new HttpError(400, 'service is anilist, trakt or mal');
+  if (!OAUTH_SERVICES[service]) throw new HttpError(400, `service is one of ${oauthList()}`);
   await familyRpc(ctx, 'tracker_disconnect', { service });
   return refreshConnections(ctx);
 }

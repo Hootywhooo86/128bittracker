@@ -43,9 +43,7 @@ await writeFile(join(www, 'app.css'), `@import url('/fonts/fonts.css');\n${css}`
 let html = await readFile(join(repo, 'public', 'index.html'), 'utf8');
 html = html
   .replace(/\s*<link rel="preconnect"[^>]*>/g, '')
-  .replace(/\s*<link href="https:\/\/fonts\.googleapis\.com[^>]*>/g, '')
-  .replace('CONNECT</button>', 'SYNC</button>')
-  .replace('<span class="ico" data-px="plug"></span>', '<span class="ico" data-px="sync"></span>');
+  .replace(/\s*<link href="https:\/\/fonts\.googleapis\.com[^>]*>/g, '');
 await writeFile(join(www, 'index.html'), html);
 
 await cp(join(root, 'node_modules', 'sql.js', 'dist', 'sql-wasm-browser.wasm'), join(www, 'sql-wasm-browser.wasm'));

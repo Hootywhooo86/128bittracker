@@ -1,7 +1,7 @@
 // Connectors: pull your history from other services into the Library.
 //   group "games": play time + achievements (Steam, Xbox, PlayStation, RetroAchievements)
 //   group "media": lists and watch/read history (AniList, MyAnimeList, Trakt,
-//                  Hardcover, Letterboxd, Goodreads, Last.fm, Audiobookshelf)
+//                  Hardcover, Letterboxd, Goodreads, Last.fm, Audiobookshelf, Simkl, Spotify, ListenBrainz)
 // Shared by the server and the phone (they only differ in which `fetch`
 // they use). Config lives in the kv table as `conn.<name>`.
 import { HttpError } from '../../api/errors.js';
@@ -19,10 +19,14 @@ import { goodreads } from './goodreads.js';
 import { lastfm } from './lastfm.js';
 import { audiobookshelf } from './audiobookshelf.js';
 import { bookUpserter } from '../book-imports.js';
+import { simkl } from './simkl.js';
+import { spotify } from './spotify.js';
+import { listenbrainz } from './listenbrainz.js';
+import { applyShow, recordDayEvent } from '../watch.js';
 import { hubOn, isConnected, routedFetch } from '../hub.js';
 import { payloadFor, rememberSent } from '../writeback.js';
 
-export const CONNECTORS = { steam, xbox, psn, retroachievements, anilist, mal, trakt, hardcover, letterboxd, goodreads, lastfm, audiobookshelf };
+export const CONNECTORS = { steam, xbox, psn, retroachievements, anilist, mal, trakt, hardcover, letterboxd, goodreads, lastfm, audiobookshelf, simkl, spotify, listenbrainz };
 
 const key = (name) => `conn.${name}`;
 
@@ -54,10 +58,22 @@ function missingFields(ctx, c, config) {
   return c.fields.filter((f) => f.required && !config[f.key] && !(f.hub && hub) && !(f.oauth && connected));
 }
 
+/**
+ * A connector's own word on whether it can run (optional `status` hook):
+ * { needs_setup?: "needs a Simkl client id", configured?: bool, pin? }.
+ */
+function statusOf(ctx, c, state) {
+  if (!c.status) return null;
+  const hub = hubOn(ctx);
+  return c.status(ctx, state ?? {}, { hub, connected: !!c.oauth && hub && isConnected(ctx, c.oauth) }) ?? null;
+}
+
 /** Public view: never returns secret values, only whether they're set. */
 function present(ctx, name, c, state) {
   const config = state?.config ?? {};
   const hub = hubOn(ctx);
+  const st = statusOf(ctx, c, state);
+  const ready = missingFields(ctx, c, config).length === 0 && (c.fields.some((f) => config[f.key]) || (!!c.oauth && hub && isConnected(ctx, c.oauth)));
   return {
     name,
     label: c.label,
@@ -73,7 +89,10 @@ function present(ctx, name, c, state) {
     oauth: c.oauth ?? null,
     connected: !!c.oauth && hub && isConnected(ctx, c.oauth),
     hub,
-    configured: missingFields(ctx, c, config).length === 0 && (c.fields.some((f) => config[f.key]) || (!!c.oauth && hub && isConnected(ctx, c.oauth))),
+    configured: st?.needs_setup ? false : st?.configured ?? ready,
+    needs_setup: st?.needs_setup ?? null,
+    signin: c.signin ?? null,
+    pin: st?.pin ?? null,
     last_sync_at: state?.last_sync_at ?? null,
     last_result: state?.last_result ?? null,
     last_error: state?.last_error ?? null,
@@ -101,6 +120,19 @@ export function configureConnector(ctx, name, input = {}) {
   return present(ctx, name, c, load(ctx, name));
 }
 
+/** Sign-in steps for connectors that have them (Simkl's code: { step: 'start' | 'poll' }). */
+export async function signInConnector(ctx, name, body = {}) {
+  const c = connector(name);
+  if (!c.signIn) throw new HttpError(400, `${c.label} has no sign-in steps`);
+  const state = load(ctx, name) ?? {};
+  const remember = (patch) => save(ctx, name, { ...(load(ctx, name) ?? {}), ...patch });
+  try {
+    return await c.signIn(ctx, state, body, { fetch: routedFetch(ctx), remember });
+  } catch (err) {
+    throw new HttpError(err instanceof HttpError ? err.status : 502, `${c.label}: ${err.message}`);
+  }
+}
+
 export function removeConnector(ctx, name) {
   connector(name);
   save(ctx, name, null);
@@ -111,6 +143,8 @@ export async function syncConnector(ctx, name) {
   const c = connector(name);
   const state = load(ctx, name) ?? {};
   const config = state.config ?? {};
+  const st = statusOf(ctx, c, state);
+  if (st?.needs_setup) throw new HttpError(400, `${c.label}: ${st.needs_setup}`);
   const missing = missingFields(ctx, c, config);
   if (missing.length) throw new HttpError(400, `${c.label}: set ${missing.map((f) => f.label).join(', ')} first`);
   if (c.warning && !config.accept_risk) throw new HttpError(400, `${c.label}: accept the risk notice first`);
@@ -126,6 +160,19 @@ export async function syncConnector(ctx, name) {
     upsertMedia: (entry) => upsertMedia(ctx, name, entry, summary),
     /** Books/audiobooks matched by ASIN or title + author, never moved backwards (book-imports.js). */
     upsertBook: bookUpserter(ctx, name, summary),
+    /** A whole show, seasons inside (watch.js). */
+    upsertShow: (entry) => {
+      if (!entry?.id || !entry.title) return null;
+      summary.items++;
+      const { item, added } = applyShow(ctx, name, entry);
+      if (added) summary.added++;
+      else summary.updated++;
+      if (item.new_trophy) summary.new_trophies.push(item.new_trophy);
+      return item;
+    },
+    /** A summary line on the timeline (e.g. a day of listening), replaced when it grows. */
+    recordEvent: (ev) => recordDayEvent(ctx, ev),
+    ctx,
   };
   try {
     await c.sync(config, helpers);

@@ -51,7 +51,7 @@ While you're there: **Authentication → Sign In / Providers → Email →
 Each service gives you a key or an ID+secret. They go into **Edge Functions →
 Secrets** (step 4), never into the app or a chat.
 
-The callback URL for AniList, Trakt and MyAnimeList is:
+The callback URL for AniList, Trakt, MyAnimeList and Spotify is:
 
 ```
 https://wvflpwtaszpstmjpkrhu.supabase.co/functions/v1/connect/callback
@@ -64,6 +64,7 @@ https://wvflpwtaszpstmjpkrhu.supabase.co/functions/v1/connect/callback
 | **MyAnimeList** | myanimelist.net/apiconfig → *Create ID* | App Type **web**, Name `128bit Tracker`, Redirect URL = the callback above, Homepage `https://github.com/Hootywhooo86/128bittracker` | `MAL_CLIENT_ID`, `MAL_CLIENT_SECRET` |
 | **TMDB** | themoviedb.org → Settings → API (you have this) | — | `TMDB_TOKEN` (the long *API Read Access Token*) |
 | **Steam** | steamcommunity.com/dev/apikey | Domain: `128bit` | `STEAM_API_KEY` |
+| **Spotify** | developer.spotify.com/dashboard → *Create app* | Name `128bit Tracker`, Redirect URI = the callback above, API: *Web API* | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` |
 | **IGDB (Twitch)** | dev.twitch.tv/console/apps → *Register Your Application* | Name `128bit Tracker`, OAuth Redirect `http://localhost`, Category *Application Integration*, Client type *Confidential*, then *New Secret* | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` |
 | **Last.fm** | last.fm/api/account/create | Application name `128bit Tracker` | `LASTFM_API_KEY` |
 | **RetroAchievements** | retroachievements.org → Settings → Keys | — | `RA_API_KEY` |

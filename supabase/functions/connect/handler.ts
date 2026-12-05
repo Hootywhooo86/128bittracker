@@ -1,6 +1,6 @@
 // 128bit Connect: the Supabase Edge Function behind Tracker's Connect buttons.
 //
-//   POST /connect/start     {service, return_to}  → {url}: AniList / Trakt / MyAnimeList sign-in page
+//   POST /connect/start     {service, return_to}  → {url}: AniList / Trakt / MyAnimeList / Spotify sign-in page
 //   GET  /connect/callback  ?code&state           ← the service sends the person back here;
 //                                                  tokens are saved, then back to the app
 //   POST /connect/api       {service, method, path, body}  → that service's API, as the person
@@ -10,7 +10,7 @@
 // Everything except /callback needs the person's 128bit sign-in. Tokens never
 // leave the server. Keys come from Edge Function secrets (docs/SUPABASE-SETUP.md).
 import {
-  DAILY_LIMIT, KEYED, OAUTH, authorizeUrl, expiry, isKeyed, isOAuth, keyedRequest, safeReturn, tokenRequest, userHeaders, withQuery,
+  DAILY_LIMIT, KEYED, OAUTH, authorizeUrl, expiry, isKeyed, isOAuth, keyedRequest, refreshAhead, safeReturn, tokenRequest, userHeaders, withQuery,
   type Env, type KeyedService, type OAuthService,
 } from './services.ts';
 
@@ -51,7 +51,7 @@ export function createHandler({ env, fetch }: Deps) {
 
   async function start(userId: string, body: Record<string, unknown>) {
     const service = body.service;
-    if (!isOAuth(service)) return fail(400, 'service is anilist, trakt or mal');
+    if (!isOAuth(service)) return fail(400, `service is one of ${Object.keys(OAUTH).join(', ')}`);
     if (!env(OAUTH[service].id) || !env(OAUTH[service].secret)) return fail(503, `${OAUTH[service].label} isn't set up on this 128bit account server yet`);
     const returnTo = safeReturn(body.return_to) ?? 'app.bit128.tracker://connect';
     const state = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '');
@@ -76,6 +76,11 @@ export function createHandler({ env, fetch }: Deps) {
         const r = await fetch(`${OAUTH.trakt.api}/users/settings`, { headers: h });
         const u = (await r.json())?.user;
         return u ? { id: u.ids?.slug, name: u.username } : {};
+      }
+      if (service === 'spotify') {
+        const r = await fetch(`${OAUTH.spotify.api}/v1/me`, { headers: h });
+        const u = await r.json();
+        return u?.id ? { id: u.id, name: u.display_name ?? u.id } : {};
       }
       const r = await fetch(`${OAUTH.mal.api}/v2/users/@me`, { headers: h });
       const u = await r.json();
@@ -119,8 +124,9 @@ export function createHandler({ env, fetch }: Deps) {
     const rows = await rest(`tracker_connections?user_id=eq.${userId}&service=eq.${service}&select=*`);
     let c = rows?.[0];
     if (!c) return null;
-    // Refresh a day before it runs out (Trakt: 3 months, MAL: 1 month; AniList lasts a year, no refresh).
-    if (c.refresh_token && c.expires_at && Date.parse(c.expires_at) - Date.now() < 86400_000) {
+    // Refresh a day before it runs out (Trakt: 3 months, MAL: 1 month; AniList lasts a year, no refresh),
+    // Spotify's hour-long tokens 5 minutes before.
+    if (c.refresh_token && c.expires_at && Date.parse(c.expires_at) - Date.now() < refreshAhead(service)) {
       const t = tokenRequest(service, env, { refresh_token: c.refresh_token, redirectUri: callbackUrl });
       const res = await fetch(t.url, t.init);
       const tok = await res.json().catch(() => ({}));
@@ -137,7 +143,7 @@ export function createHandler({ env, fetch }: Deps) {
 
   async function api(userId: string, body: Record<string, unknown>) {
     const service = body.service;
-    if (!isOAuth(service)) return fail(400, 'service is anilist, trakt or mal');
+    if (!isOAuth(service)) return fail(400, `service is one of ${Object.keys(OAUTH).join(', ')}`);
     const path = String(body.path ?? '/');
     if (!path.startsWith('/') || path.includes('..') || path.includes('//')) return fail(400, 'bad path');
     const method = String(body.method ?? 'GET').toUpperCase();

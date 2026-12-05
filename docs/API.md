@@ -159,6 +159,8 @@ The Android app uses these endpoints. Other apps don't need them.
 | GET | `/search?type=book&q=dune` | title search; results carry `cover_url`, `year`, `creator`, `progress_total`, `meta` to pass when creating the item. `type=audiobook` searches Audible first (then Google Books / Open Library); save those as `type: book` with their `meta` (`format: audiobook`, `narrator`, `runtime_min`, `asin`, `series`) |
 | GET | `/search/seasons?provider=tvmaze&id=44933` | a show's seasons with episode counts |
 | POST | `/imports` | `{ text, filename }`: a Goodreads / StoryGraph / Letterboxd CSV, MyAnimeList XML, or an Audible / Libby / Kindle export (CSV, TSV or JSON; see [IMPORTS.md](IMPORTS.md)) → `{ format, added, updated, trophies }` |
+| POST | `/imports` | `{ text, filename, profile? }`: a Goodreads / StoryGraph / Letterboxd CSV or MyAnimeList XML → `{ format, added, updated, trophies }`. Also Netflix, Prime Video, YouTube, GOG Galaxy and Epic/Heroic files (`docs/WATCH-AND-PLAY.md`); a file with several profiles answers 400 `{ code: "pick_profile", profiles }`: send it again with `profile` |
+| POST | `/items/:id/hltb` | HowLongToBeat for a game: `{ hltb: { main, extra, completionist }, hours_left }` (hours; cached 30 days; `null` when unknown, never an error) |
 | GET | `/calendar` | coming up: `[{ kind: episode\|release, date, title, detail, item_id }]` (`?refresh=1` skips the 6 h cache) |
 | GET | `/trophies` | `{ trophies, counts, kinds }`. Items that earn one return `new_trophy`; a `trophy.earned` event is emitted |
 
@@ -169,8 +171,9 @@ The Android app uses these endpoints. Other apps don't need them.
 | GET | `/connectors` | Steam / Xbox / PlayStation status (secrets are never returned) |
 | PUT | `/connectors/:name` | save fields (`api_key`, `profile`, `npsso`, `accept_risk`) |
 | POST | `/connectors/:name/sync` | `{ games, added, updated, minutes, perfect, new_trophies }` |
+| POST | `/connectors/:name/signin` | sign-in steps for connectors with `signin: "pin"` (Simkl): `{ step: "start" }` → `{ user_code, verification_url }`, `{ step: "poll" }` → `{ ok }` |
 | DELETE | `/connectors/:name` | forget the credentials (games stay) |
-| GET / PUT | `/services`, `/services/:name` | TMDB (`token`) and IGDB (`client_id`, `client_secret`) keys |
+| GET / PUT | `/services`, `/services/:name` | TMDB (`token`), IGDB (`client_id`, `client_secret`) and Simkl (`client_id`) keys |
 
 Connectors come in two groups (`group` in `GET /connectors`):
 
@@ -188,6 +191,11 @@ Connectors come in two groups (`group` in `GET /connectors`):
 | media | `goodreads` | profile URL or id | Read / Currently Reading / Want to Read (RSS) |
 | media | `lastfm` | API key + username | top 200 albums with play counts |
 | media | `audiobookshelf` | server address + API token (`url`, `token`, optional `include_unstarted`: yes) | audiobooks: progress (`meta.pct`), finished, series; incremental; merges with Audible imports by ASIN ([IMPORTS.md](IMPORTS.md)) |
+| media | `simkl` | Simkl client id (`/services/simkl`) + code sign-in | shows and anime (one item, seasons inside), movies, ratings, ids |
+| media | `spotify` | 128bit account + Connect (Spotify sign-in) | recently played → albums with play counts, a `music.listened` line per day |
+| media | `listenbrainz` | user token | listens → albums with play counts, a `music.listened` line per day |
+
+A connector that can't run yet says why in `needs_setup` (e.g. "needs a Simkl client id"); `configured` is false until it can.
 
 Sync results: `{ items, games, added, updated, minutes, perfect, new_trophies }`.
 Re-syncing updates items in place (keyed by the service's id).

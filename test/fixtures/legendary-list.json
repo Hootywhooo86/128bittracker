@@ -1,0 +1,5 @@
+[
+  {"app_name":"Fortnite","app_title":"Fortnite","app_version":"++Fortnite+Release-33.00","metadata":{"title":"Fortnite","keyImages":[{"type":"DieselGameBoxTall","url":"https://cdn1.epicgames.com/fortnite-tall.jpg"}]}},
+  {"app_name":"Sugar","app_title":"Control","metadata":{"title":"Control","keyImages":[{"type":"DieselGameBox","url":"https://cdn1.epicgames.com/control-wide.jpg"}]}},
+  {"app_name":"SugarDLC","app_title":"Control: AWE","metadata":{"title":"Control: AWE","mainGameItem":{"id":"x"}}}
+]

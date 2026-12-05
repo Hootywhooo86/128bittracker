@@ -1,4 +1,6 @@
 // Last.fm: the albums you listen to most, with play counts. Free API key.
+import { albumEntry } from './music.js';
+
 const API = 'https://ws.audioscrobbler.com/2.0/';
 const ALBUMS = 200;
 
@@ -23,15 +25,7 @@ export const lastfm = {
     for (const a of body.topalbums?.album ?? []) {
       const artist = a.artist?.name ?? '';
       const cover = (a.image ?? []).find((i) => i.size === 'extralarge')?.['#text'] || null;
-      upsertMedia({
-        id: `album:${a.mbid || `${artist}|${a.name}`.toLowerCase()}`,
-        type: 'music',
-        title: a.name,
-        creator: artist,
-        cover_url: cover,
-        status: 'done',
-        meta: { plays: Number(a.playcount) || 0, url: a.url },
-      });
+      upsertMedia(albumEntry({ artist, album: a.name, mbid: a.mbid, cover_url: cover, plays: a.playcount, url: a.url }));
     }
   },
 };

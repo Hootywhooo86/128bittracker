@@ -1,7 +1,7 @@
 // deno test supabase/functions/connect/
 import { assert, assertEquals, assertMatch, assertThrows } from 'jsr:@std/assert@1';
 import { createHandler } from './handler.ts';
-import { keyedRequest } from './services.ts';
+import { authorizeUrl, keyedRequest, refreshAhead, tokenRequest } from './services.ts';
 
 const SB = 'https://proj.supabase.co';
 const ENV: Record<string, string> = {
@@ -131,4 +131,17 @@ Deno.test('keyed books: Google Books gets the key, Hardcover the token, mutation
   const h = keyedRequest('hardcover', env, 'https://api.hardcover.app/v1/graphql');
   assertEquals(h.headers.Authorization, 'Bearer hc');
   assertThrows(() => keyedRequest('hardcover', env, 'https://api.hardcover.app/other'));
+});
+
+Deno.test('spotify: asks for recently played, form token request, short-lived tokens refresh 5 minutes ahead', () => {
+  const env = (k: string) => ({ SPOTIFY_CLIENT_ID: 'sp-id', SPOTIFY_CLIENT_SECRET: 'sp-secret' } as Record<string, string>)[k];
+  const q = new URL(authorizeUrl('spotify', env, { state: 'st', redirectUri: `${SB}/functions/v1/connect/callback` })).searchParams;
+  assertEquals(q.get('scope'), 'user-read-recently-played');
+  assertEquals(q.get('client_id'), 'sp-id');
+  const t = tokenRequest('spotify', env, { code: 'C', redirectUri: 'x' });
+  assertEquals(t.url, 'https://accounts.spotify.com/api/token');
+  assertMatch(String(t.init.body), /grant_type=authorization_code/);
+  assertEquals(refreshAhead('spotify'), 300_000);
+  assertEquals(refreshAhead('trakt'), 86400_000);
+  assertEquals(new URL(authorizeUrl('trakt', env, { state: 's', redirectUri: 'x' })).searchParams.get('scope'), null);
 });

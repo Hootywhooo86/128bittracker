@@ -51,12 +51,30 @@ Each account only sees its own events. A TV paired to 128bitPlay posts to its ow
 | fit | `workout.logged` | `kind: strength`, `name`, `minutes`, `exercises`, `sets` | live, opt-in |
 | fit | `workout.logged` | `kind: cardio`, `name`, `minutes`, `km` | live, opt-in |
 | fit | `health.day` | `date`, `steps`, `sleepMinutes`, `restingHeartRate`, `activeCalories`, `km` (Health Connect) | live, opt-in |
+| bitrecipe | `recipe.cooked` | `recipe` (or `title` / `name`), `servings` | live |
+| bitrecipe | `recipe.saved` / `recipe.scraped` | `recipe` / `title`, `site` (scraped) | live |
+| bitrecipe | `xp.earned` | `xp` (or `amount` / `points`), `reason` | live |
+| bitrecipe | `badge.unlocked` | `badge` (or `title` / `name`) | live |
+| bitrecipe | `level.up` | `level` | live |
+| bitschool | `reading.session` | `book` / `title`, `minutes` (or `seconds`), `pages`, `child` | live |
+| bitschool | `worksheet.done` | `title` / `subject`, `score`, `total`, `child` | live |
+| bitschool | `placement.done` | `subject`, `level` / `grade`, `child` | live |
+| bitcalendar | `event.created` | `title`, `start` / `date` | live |
+| bitmeds | `med.taken` | `name` / `med`, `dose` | live |
+| sports, wallet | — | (no feed events yet; colours and icons are ready) | planned |
 | tracker | `habit.completed` | `tracker`, `value`, `unit` | live (Log anything) |
 | tracker | `streak.milestone` / `streak.frozen` | `tracker`, `days` | planned |
 | gold | `budget.updated` | `name` | planned |
 | music | `track.played` | `title`, `artist` | planned |
 | fantasy | `matchup.won` | `league`, `score` | planned |
 | trip | `booking.made` | `place` | planned |
+
+Apps named `bit…` in the feed get Tracker sources without the extra "bit": `bitrecipe` →
+`128bitrecipe`, `bitschool` → `128bitschool`, `bitcalendar` → `128bitcalendar`, `bitmeds` → `128bitmeds`.
+Titles come from `src/integrations/family-titles.js`, which reads every field defensively (any
+of the names above, then a plain label), so a missing field never breaks a line. The Stats page's
+**128BIT FAMILY** cards count these per app this week / this year (`GET /stats` → `family`), and the
+Meds habit preset logs itself on `med.taken`.
 
 The timeline shows unknown types too (using `data.title`, `name`, `tracker` or `text` if there),
 so anything can start posting before Tracker learns its icon.

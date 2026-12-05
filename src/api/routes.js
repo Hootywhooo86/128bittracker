@@ -44,6 +44,18 @@ export function buildRoutes(ctx, auth) {
 
   addCoreRoutes(r, ctx);
 
+  // Calendar apps can't send headers: the .ics feed also takes a key in the URL
+  // (?key=tb128_…, best a "read only" one) so Google Calendar can subscribe to it.
+  const ics = r.match('GET', '/api/v1/calendar.ics').route;
+  const icsHandler = ics.handler;
+  ics.scope = null;
+  ics.handler = (req) => {
+    const scopes = req.principal?.scopes ?? (req.query.key ? keys.authenticateKey(db, String(req.query.key))?.scopes : null);
+    if (!scopes) throw new HttpError(401, req.query.key ? 'invalid or revoked API key' : 'authentication required (or add ?key= with a read-only API key)');
+    if (!scopes.includes('read')) throw new HttpError(403, 'that key needs the "read" permission');
+    return icsHandler(req);
+  };
+
   // --- ingest -----------------------------------------------------------------
   r.post('/api/v1/events', 'ingest', ({ body, principal }) => {
     const defaultSource = principal.kind === 'key' ? slug(principal.key.name) : undefined;

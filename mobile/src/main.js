@@ -27,6 +27,7 @@ App.addListener('appUrlOpen', async ({ url }) => {
     window.dispatchEvent(new CustomEvent('tracker:synced'));
     return;
   }
+  if (where === 'item') return openItemUrl(url);
   if (where !== 'auth') return;
   const { Browser } = await import('@capacitor/browser');
   Browser.close().catch(() => {});
@@ -50,7 +51,23 @@ App.addListener('appUrlOpen', async ({ url }) => {
   window.dispatchEvent(new CustomEvent('tracker:synced'));
 });
 
-device().then(({ store, sync, reminders, updates }) => {
+// A row of the home-screen widget: app.bit128.tracker://item/<id> opens that item.
+let lastItemUrl = '';
+function openItemUrl(url) {
+  if (url === lastItemUrl) return; // the launch URL can arrive twice (getLaunchUrl + appUrlOpen)
+  lastItemUrl = url;
+  setTimeout(() => { if (lastItemUrl === url) lastItemUrl = ''; }, 3000);
+  const u = new URL(url);
+  const id = Number(u.pathname.replace(/^\/+/, '').split('/')[u.host ? 0 : 1]);
+  if (Number.isInteger(id) && id > 0) window.dispatchEvent(new CustomEvent('tracker:open-item', { detail: { id } }));
+}
+App.getLaunchUrl().then((r) => { if (r?.url && /^app\.bit128\.tracker:\/\/item\//.test(r.url)) openItemUrl(r.url); }).catch(() => {});
+
+device().then(({ store, sync, reminders, updates, widget }) => {
+  // The home-screen widget: fresh on open, resume and after every sync.
+  widget.refresh();
+  App.addListener('resume', () => widget.refresh());
+  window.addEventListener('tracker:synced', () => widget.refresh());
   updates.startAuto((info) => window.dispatchEvent(new CustomEvent('tracker:update', { detail: info })));
   // Never lose a tap: write the database out as soon as we go to the background.
   App.addListener('pause', () => store.flush());

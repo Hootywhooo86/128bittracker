@@ -63,6 +63,14 @@ export function createApp({ db = openDb(), fetchImpl, password, secret, corsOrig
 
 function send(res, status, payload) {
   if (status === 204 || payload === undefined) return void res.writeHead(status === 200 ? 204 : status).end();
+  if (payload?.__raw) {
+    const { body, content_type, filename } = payload.__raw;
+    return void res.writeHead(status, {
+      'content-type': content_type,
+      'cache-control': 'no-store',
+      ...(filename ? { 'content-disposition': `inline; filename="${filename}"` } : {}),
+    }).end(body);
+  }
   const body = JSON.stringify(payload);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(body);
 }

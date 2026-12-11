@@ -119,7 +119,7 @@ public class TrackerCalendarPlugin extends Plugin {
         }
         ContentResolver cr = getContext().getContentResolver();
         try {
-            JSONObject map = load();
+            JSONObject map = readMap();
             // Moved to another calendar: take ours out of the old one first.
             if (map.optLong("calendarId", -1) != calendarId) {
                 removeAll(cr, map);
@@ -171,7 +171,7 @@ public class TrackerCalendarPlugin extends Plugin {
                 }
                 uids.remove(uid);
             }
-            save(map);
+            writeMap(map);
             JSObject ret = new JSObject();
             ret.put("added", added);
             ret.put("updated", updated);
@@ -185,13 +185,13 @@ public class TrackerCalendarPlugin extends Plugin {
     @PluginMethod
     public void clear(PluginCall call) {
         if (!allowed()) {
-            save(new JSONObject());
+            writeMap(new JSONObject());
             call.resolve();
             return;
         }
         try {
-            removeAll(getContext().getContentResolver(), load());
-            save(new JSONObject());
+            removeAll(getContext().getContentResolver(), readMap());
+            writeMap(new JSONObject());
             call.resolve();
         } catch (JSONException | SecurityException e) {
             call.reject(e.getMessage());
@@ -235,7 +235,7 @@ public class TrackerCalendarPlugin extends Plugin {
         return Long.MIN_VALUE;
     }
 
-    private JSONObject load() {
+    private JSONObject readMap() {
         SharedPreferences p = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         try {
             return new JSONObject(p.getString(KEY_MAP, "{}"));
@@ -244,7 +244,7 @@ public class TrackerCalendarPlugin extends Plugin {
         }
     }
 
-    private void save(JSONObject map) {
+    private void writeMap(JSONObject map) {
         getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MAP, map.toString()).apply();
     }
 }

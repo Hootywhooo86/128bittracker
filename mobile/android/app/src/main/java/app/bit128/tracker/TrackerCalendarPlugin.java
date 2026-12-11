@@ -111,9 +111,10 @@ public class TrackerCalendarPlugin extends Plugin {
             call.reject("Calendar access was not allowed", "denied");
             return;
         }
-        Long calendarId = call.getLong("calendarId");
+        // getLong() only accepts a Long, and a small id arrives from JSON as an Integer: read it as a number.
+        long calendarId = call.getData().optLong("calendarId", -1);
         JSArray events = call.getArray("events");
-        if (calendarId == null || events == null) {
+        if (calendarId <= 0 || events == null) {
             call.reject("calendarId and events are required");
             return;
         }

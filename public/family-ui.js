@@ -115,7 +115,7 @@ export async function renderAlertSettings(el, { toast = () => {} } = {}) {
 
 // ---------- Upcoming → your calendars ----------
 /** 128bit Calendar (through the 128bit account) and, on the phone, a calendar on the phone. */
-async function renderCalendarConnect(el, { toast }) {
+async function renderCalendarConnect(el, { toast, phoneOnly = false }) {
   const [share, fam, phone] = await Promise.all([
     get('/calendar/share').catch(() => ({ family: true })),
     get('/family').catch(() => ({})),
@@ -123,20 +123,21 @@ async function renderCalendarConnect(el, { toast }) {
   ]);
   if (!el.isConnected) return;
   const signedIn = !!(fam.signed_in ?? fam.linked ?? fam.email);
-  el.innerHTML = `<h3 class="sub">${pxIcon('calendar', 12)} CALENDARS</h3>
+  if (phoneOnly && !phone) return;
+  el.innerHTML = `${phoneOnly ? '' : `<h3 class="sub">${pxIcon('calendar', 12)} CALENDARS</h3>
     <label class="alert-toggle"><input type="checkbox" id="cal-family"${share.family ? ' checked' : ''}>
       <span><b>128bit Calendar</b><br><span class="muted">${signedIn
         ? 'Every coming episode and release goes to your 128bit Calendar, kept up to date on each sync. Events you make in 128bit Calendar show on Upcoming here.'
-        : 'Sign in to your 128bit account (above) to send Upcoming to your 128bit Calendar.'}</span></span></label>
+        : 'Sign in to your 128bit account (above) to send Upcoming to your 128bit Calendar.'}</span></span></label>`}
     ${phone ? `<div class="alert-toggle cal-phone">${pxIcon('calendar', 12, 'var(--teal)')}
       <span style="flex:1;min-width:0"><b>Phone calendar</b><br><span class="muted" id="cal-phone-state">${phone.calendar_id
         ? `Writing Upcoming into <b style="color:var(--ink)">${esc(phone.calendar_name ?? 'your calendar')}</b>${phone.count != null ? ` · ${phone.count} events` : ''}${phone.last_error ? ` · ⚠ ${esc(phone.last_error)}` : ''}. A Google account's calendar shows them in Google Calendar everywhere.`
         : 'Write coming episodes and releases straight into a calendar on this phone. Pick your Google account\'s calendar and they show in Google Calendar too.'}</span>
         <span class="row" style="margin-top:10px" id="cal-phone-actions">
-          <button type="button" class="btn teal small" id="cal-phone-pick">${phone.calendar_id ? 'CHANGE CALENDAR' : 'CONNECT A CALENDAR'}</button>
+          <button type="button" class="btn teal small" id="cal-phone-pick">${phone.calendar_id ? 'CHANGE CALENDAR' : 'CONNECT GOOGLE CALENDAR'}</button>
           ${phone.calendar_id ? '<button type="button" class="btn ghost small" id="cal-phone-sync">⟳ UPDATE NOW</button><button type="button" class="btn ghost small" id="cal-phone-off">DISCONNECT</button>' : ''}
         </span><span id="cal-phone-list"></span></span></div>` : ''}`;
-  el.querySelector('#cal-family').addEventListener('change', async (e) => {
+  el.querySelector('#cal-family')?.addEventListener('change', async (e) => {
     const { status } = await request('PUT', '/calendar/share', { family: e.target.checked });
     if (status < 400 && signedIn) request('POST', '/family/sync', {}).catch(() => {});
     toast(status < 400 ? (e.target.checked ? '128BIT CALENDAR ON' : '128BIT CALENDAR OFF') : 'COULD NOT SAVE', status >= 400);
@@ -159,7 +160,7 @@ async function renderCalendarConnect(el, { toast }) {
       if (r.status >= 400) return toast(String(r.data?.error ?? 'COULD NOT CONNECT').toUpperCase(), true);
       const n = r.data?.result?.added ?? 0;
       toast(`CALENDAR CONNECTED · ${n} ADDED`);
-      renderCalendarConnect(el, { toast });
+      renderCalendarConnect(el, { toast, phoneOnly });
     })));
   }));
   el.querySelector('#cal-phone-sync')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
@@ -167,13 +168,13 @@ async function renderCalendarConnect(el, { toast }) {
     if (r.status >= 400) return toast(String(r.data?.error ?? 'COULD NOT UPDATE').toUpperCase(), true);
     const x = r.data?.result ?? {};
     toast(`CALENDAR UPDATED · ${x.added ?? 0} NEW · ${x.removed ?? 0} REMOVED`);
-    renderCalendarConnect(el, { toast });
+    renderCalendarConnect(el, { toast, phoneOnly });
   }));
   el.querySelector('#cal-phone-off')?.addEventListener('click', (e) => busy(e.currentTarget, async () => {
     if (!confirm('Disconnect the phone calendar? Tracker takes its coming events back out.')) return;
     await request('PUT', '/phone-calendar', { calendar_id: null });
     toast('PHONE CALENDAR DISCONNECTED');
-    renderCalendarConnect(el, { toast });
+    renderCalendarConnect(el, { toast, phoneOnly });
   }));
 }
 
@@ -184,7 +185,14 @@ export function addCalendarExport(el, { toast = () => {} } = {}) {
   if (!el || el.querySelector('.ics-row')) return;
   const row = document.createElement('div');
   row.className = 'ics-row';
-  row.innerHTML = `<button class="btn ghost small" type="button">${pxIcon('calendar', 12)} ADD TO GOOGLE CALENDAR / OTHER CALENDAR</button>
+  if (platform !== 'web') {
+    // On the phone: write Upcoming straight into Google Calendar (or another calendar on the phone).
+    const live = document.createElement('div');
+    live.className = 'cal-connect cal-connect-home';
+    el.append(live);
+    renderCalendarConnect(live, { toast, phoneOnly: true });
+  }
+  row.innerHTML = `<button class="btn ghost small" type="button">${pxIcon('calendar', 12)} ${platform === 'web' ? 'ADD TO GOOGLE CALENDAR / OTHER CALENDAR' : 'SHARE AS A CALENDAR FILE (.ICS)'}</button>
     <p class="muted ics-help">${platform === 'web'
       ? `Downloads an .ics file: Google Calendar → Settings → Import. To keep it updated instead, subscribe (Other calendars → From URL) to <code>${esc(location.origin)}/api/v1/calendar.ics?key=</code> plus a read-only API key from Connect (the server must be reachable from the internet).`
       : 'Shares an .ics file: open it with Google Calendar or any calendar app.'}</p>`;

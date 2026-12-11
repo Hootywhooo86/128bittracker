@@ -63,6 +63,9 @@ function openItemUrl(url) {
 }
 App.getLaunchUrl().then((r) => { if (r?.url && /^app\.bit128\.tracker:\/\/item\//.test(r.url)) openItemUrl(r.url); }).catch(() => {});
 
+// For the emulator test (androidTest/PhoneCalendarAppTest): the app's own API, in-process.
+window.__trackerRequest = async (...a) => (await import('./transport.js')).request(...a);
+
 device().then(({ store, sync, reminders, updates, widget, phoneCalendar }) => {
   // The home-screen widget and the phone calendar: fresh on open, resume and after every sync.
   widget.refresh();

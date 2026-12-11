@@ -7,6 +7,16 @@ import { upcoming } from '../../src/integrations/calendar.js';
 import { phoneCalendarEvents } from '../../src/integrations/calendar-share.js';
 
 const TrackerCalendar = registerPlugin('TrackerCalendar');
+
+// Each kind in its own colour, as in the app (Sync → Look & Feel can change them).
+const DEFAULT_COLORS = { show: '#facc15', anime: '#f472b6', movie: '#a855f7', audiobook: '#f97316', book: '#a0522d', comic: '#ef4444', game: '#2dd4bf' };
+function kindColors() {
+  try { return { ...DEFAULT_COLORS, ...JSON.parse(globalThis.localStorage?.getItem('tracker.colors') || '{}') }; } catch { return { ...DEFAULT_COLORS }; }
+}
+/** Upcoming → the events the phone calendar gets, each with its kind's colour. */
+export function withColors(events, colors = kindColors()) {
+  return events.map((e) => ({ ...e, color: /^#[0-9a-f]{6}$/i.test(colors[e.kind] ?? '') ? colors[e.kind] : '#9a97b8' }));
+}
 const KEY = 'phonecal.settings';
 
 const kvGet = (ctx, k) => {
@@ -28,7 +38,7 @@ export function createPhoneCalendar(ctx, { scheduleSave = () => {} } = {}) {
   async function run({ force = false } = {}) {
     const s = settings();
     if (!s.calendar_id) return { skipped: true };
-    const events = phoneCalendarEvents(await upcoming(ctx, { withCalendar: false }));
+    const events = withColors(phoneCalendarEvents(await upcoming(ctx, { withCalendar: false })));
     const sig = JSON.stringify([s.calendar_id, events]);
     if (!force && sig === s.sig) return { unchanged: true };
     try {

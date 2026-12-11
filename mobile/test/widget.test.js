@@ -22,3 +22,19 @@ test('widget: top 3 things you are into, most recent first, with progress', () =
   assert.equal(progressPct({ type: 'game', status: 'active', meta: {} }), null);
   assert.deepEqual(widgetSnapshot([]).items, []);
 });
+
+test('phone calendar: each kind gets its colour, your own colours win', async () => {
+  const { withColors } = await import('../src/phone-calendar.js');
+  const evs = [{ uid: 'a', kind: 'show' }, { uid: 'b', kind: 'movie' }, { uid: 'c', kind: 'event' }];
+  assert.deepEqual(withColors(evs, { show: '#facc15', movie: '#123456' }).map((e) => e.color), ['#facc15', '#123456', '#9a97b8']);
+  assert.equal(withColors([{ uid: 'd', kind: 'show' }], { show: 'red' })[0].color, '#9a97b8');
+});
+
+test('trophy notifications: BOOK DONE for a Golden CD, season named for a TV', async () => {
+  const { trophyNotification } = await import('../src/reminder-plan.js');
+  const n = trophyNotification({ kind: 'cd', title: 'Project Hail Mary' });
+  assert.equal(n.title, '🏆 BOOK DONE!');
+  assert.equal(n.body, 'Project Hail Mary — Golden CD earned');
+  assert.match(trophyNotification({ kind: 'tv', title: 'Severance', season: 2 }).body, /Severance · Season 2/);
+  assert.notEqual(n.key, trophyNotification({ kind: 'cd', title: 'Dune' }).key);
+});

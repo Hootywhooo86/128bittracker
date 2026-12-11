@@ -619,6 +619,12 @@ begin
     continue when coalesce(r ->> 'title', '') = '';
     st := coalesce(r ->> 'status', case when coalesce((r ->> 'progress')::numeric, 0) > 0 then 'active' else 'planned' end);
     continue when st not in ('planned', 'active', 'done');
+    -- An audiobook 98% in is finished: the last minutes are often credits or an outro.
+    if st = 'active' and r ->> 'type' = 'book' and r -> 'meta' ->> 'format' = 'audiobook'
+       and coalesce(tracker_num(r -> 'meta' -> 'pct'), 0) >= 98 then
+      st := 'done';
+      r := jsonb_set(r, '{meta,pct}', '100');
+    end if;
     it := null;
     -- A show's season: into the one show, that season's progress (seasons live inside).
     if r ->> 'season' is not null and coalesce(r ->> 'type', 'show') in ('show', 'anime') then
@@ -841,9 +847,11 @@ begin
          and ((idz ? 'imdb' and t.ids ->> 'imdb' = idz ->> 'imdb') or lower(t.title) = lower(ttl))
        order by (t.ids ->> 'imdb' = idz ->> 'imdb') desc nulls last limit 1;
       if not found then
-        insert into tracker_items (user_id, id, type, title, creator, year, cover_url, status, progress, ids, started_at, finished_at, updated_at)
+        insert into tracker_items (user_id, id, type, title, creator, year, cover_url, status, progress, ids, meta, started_at, finished_at, updated_at)
         values (me, 'p-' || md5(me::text || ':' || typ || ':' || lower(ttl)), typ, left(ttl, 200), left(d ->> 'author', 120), (d ->> 'year')::int,
-                left(d ->> 'poster', 1000), case when typ = 'comic' then 'active' else 'done' end, 1, idz, new.at,
+                left(d ->> 'poster', 1000), case when typ = 'comic' then 'active' else 'done' end, 1, idz,
+                -- Play's books are audiobooks (the Golden CD trophy).
+                case when new.type = 'book.finished' and new.app = 'play' then '{"format":"audiobook","pct":100}'::jsonb else '{}'::jsonb end, new.at,
                 case when typ = 'comic' then null else new.at end, new.at)
         on conflict (user_id, id) do update set progress = tracker_items.progress + case when typ = 'comic' then 1 else 0 end,
             updated_at = now(), synced_at = now();
@@ -852,7 +860,9 @@ begin
             updated_at = now(), synced_at = now() where user_id = me and id = it.id;
       else
         update tracker_items set status = 'done', finished_at = coalesce(finished_at, new.at), started_at = coalesce(started_at, new.at),
-            progress = coalesce(progress_total, greatest(progress, 1)), ids = ids || idz, updated_at = now(), synced_at = now()
+            progress = coalesce(progress_total, greatest(progress, 1)), ids = ids || idz,
+            meta = meta || case when typ = 'book' and new.app = 'play' then '{"format":"audiobook","pct":100}'::jsonb else '{}'::jsonb end,
+            updated_at = now(), synced_at = now()
          where user_id = me and id = it.id;
       end if;
     end if;
@@ -944,3 +954,14 @@ update tracker_items t set type = 'anime', updated_at = now(), synced_at = now()
  where t.type = 'show' and not t.deleted and exists (
    select 1 from tracker_list_items li join tracker_lists l on l.user_id = li.user_id and l.id = li.list_id
     where li.user_id = t.user_id and li.item_id = t.id and not li.deleted and not l.deleted and l.kind = 'anime');
+
+-- Once: audiobooks left at 98%+ (stopped in the credits) are finished. Safe to run again.
+update tracker_items set status = 'done', finished_at = coalesce(finished_at, updated_at), started_at = coalesce(started_at, updated_at),
+    meta = (meta || '{"pct":100}'::jsonb) - 'now', progress = coalesce(progress_total, greatest(progress, 1)), updated_at = now(), synced_at = now()
+ where type = 'book' and not deleted and status = 'active' and meta ->> 'format' = 'audiobook'
+   and coalesce(tracker_num(meta -> 'pct'), 0) >= 98;
+-- Once: books Play finished (book.finished) are audiobooks. Safe to run again.
+update tracker_items t set meta = t.meta || '{"format":"audiobook"}'::jsonb, updated_at = now(), synced_at = now()
+ where t.type = 'book' and not t.deleted and t.status = 'done' and not t.meta ? 'format'
+   and exists (select 1 from family_events e where e.user_id = t.user_id and e.app = 'play' and e.type = 'book.finished'
+                 and lower(e.data ->> 'title') = lower(t.title));

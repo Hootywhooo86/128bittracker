@@ -9,8 +9,8 @@
 // ~9:00 on the day a new episode / book is out, scheduled once per alert.
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { listTrackers } from '../../src/domain/trackers.js';
-import { planReminders } from './reminder-plan.js';
-import { alertNotifications, alertSettings, isAlertNotification } from '../../src/integrations/alerts.js';
+import { planReminders, trophyNotification } from './reminder-plan.js';
+import { alertNotificationId, alertNotifications, alertSettings, isAlertNotification } from '../../src/integrations/alerts.js';
 
 export function createReminders(ctx, { scheduleSave = () => {} } = {}) {
   let timer = null;
@@ -66,6 +66,18 @@ export function createReminders(ctx, { scheduleSave = () => {} } = {}) {
   }
 
   return {
+    /** New trophies from a sync ([{ kind, title, season? }]): a notification each, now. */
+    async trophies(list) {
+      if (!Array.isArray(list) || !list.length || !(await permitted())) return;
+      const at = new Date(Date.now() + 1000);
+      await LocalNotifications.schedule({
+        notifications: list.slice(0, 5).map((t) => {
+          const n = trophyNotification(t);
+          // Alert-range ids: the habit rebuild leaves them alone.
+          return notification({ ...n, id: alertNotificationId(n.key), at });
+        }),
+      });
+    },
     /** Rebuild the schedule soon (changes come in bursts). */
     refresh() {
       clearTimeout(timer);

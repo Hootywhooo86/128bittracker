@@ -207,3 +207,27 @@ test('family apps: bitrecipe → 128bitrecipe, readable titles that never crash'
     }
   }
 });
+
+test('sync: Upcoming goes to 128bit Calendar as calendar.entry events (once looked up)', async () => {
+  const fam = fakeFamily();
+  const ctx = ctxFor(fam);
+  await familySignIn(ctx, { email: 'me@x.com', password: 'hunter22' });
+  let r = await familySync(ctx);
+  assert.equal(r.error, undefined, r.error);
+  assert.equal(r.calendar.sent, 0);
+  const d = new Date(Date.now() + 3 * 86400_000).toLocaleDateString('en-CA');
+  ctx.db.prepare("INSERT OR REPLACE INTO kv (key, value) VALUES ('cal.cache', ?)").run(JSON.stringify({
+    v: 3, sig: '', at: Date.now(), entries: [{ kind: 'episode', date: d, title: 'Severance', detail: 'S2 E3', season: 2, number: 3, type: 'show', item_id: 1 }],
+  }));
+  r = await familySync(ctx);
+  assert.equal(r.calendar.sent, 1);
+  const cal = fam.posted.filter((e) => e.type === 'calendar.entry');
+  assert.equal(cal.length, 1);
+  assert.equal(cal[0].app, 'tracker');
+  assert.equal(cal[0].data.title, '📺 Severance S2 E3');
+  assert.equal(cal[0].data.date, d);
+  // Our own calendar entries coming back in the feed aren't pulled in.
+  r = await familySync(ctx);
+  assert.equal(r.pulled, 0);
+  assert.equal(r.calendar.sent, 0);
+});

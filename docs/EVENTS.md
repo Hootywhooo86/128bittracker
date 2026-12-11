@@ -59,10 +59,12 @@ Each account only sees its own events. A TV paired to 128bitPlay posts to its ow
 | bitschool | `reading.session` | `book` / `title`, `minutes` (or `seconds`), `pages`, `child` | live |
 | bitschool | `worksheet.done` | `title` / `subject`, `score`, `total`, `child` | live |
 | bitschool | `placement.done` | `subject`, `level` / `grade`, `child` | live |
-| bitcalendar | `event.created` | `title`, `start` / `date` | live |
+| bitcalendar | `event.created` / `event.updated` | `title`, `start` (ISO date-time) or `date` (YYYY-MM-DD), `all_day`, `location`, `event_id` | live: shown on Tracker's Upcoming calendar from today on |
+| bitcalendar | `event.deleted` | `event_id` | takes that event off Tracker's Upcoming |
 | bitmeds | `med.taken` | `name` / `med`, `dose` | live |
 | sports, wallet | — | (no feed events yet; colours and icons are ready) | planned |
 | tracker | `habit.completed` | `tracker`, `value`, `unit` | live (Log anything) |
+| tracker | `calendar.entry` | `title` ("📺 Severance S2 E3"), `date` (YYYY-MM-DD), `all_day: true`, `detail`, `kind` (show/anime/movie/book/audiobook/game), `uid` | live: Tracker's Upcoming for 128bit Calendar |
 | tracker | `streak.milestone` / `streak.frozen` | `tracker`, `days` | planned |
 | gold | `budget.updated` | `name` | planned |
 | music | `track.played` | `title`, `artist` | planned |
@@ -102,3 +104,16 @@ Content-Type: application/json
 ```
 
 Google Health / Health Connect has no web API, so phone health data comes through 128bitfit.
+
+## Tracker ⇄ 128bit Calendar
+
+Tracker puts every coming episode and release on the feed as a `calendar.entry` event
+(app `tracker`, id `tracker-cal:<uid>`), one per episode or release, on each family sync
+(`src/integrations/calendar-share.js`). The same id is sent again when the entry changes
+(the feed replaces it), and an entry that's no longer coming (show dropped, date moved) is
+removed with `delete_event`. Past entries stay. 128bit Calendar should show `calendar.entry`
+events on `data.date` as all-day events, and leave them read-only: Tracker owns them.
+Turning "128bit Calendar" off in Tracker (Sync → Alerts → Calendars) takes them all back out.
+
+The other way round, `event.created` / `event.updated` from `bitcalendar` (keyed by
+`event_id`) show on Tracker's Upcoming calendar; `event.deleted` with that `event_id` hides it.

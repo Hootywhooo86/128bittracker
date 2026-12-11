@@ -16,6 +16,8 @@ import { refreshConnections } from './hub.js';
 import { writeBack } from './writeback.js';
 import { tx } from '../db/tx.js';
 import { titleFor, familySource } from './family-titles.js';
+import { upcoming } from './calendar.js';
+import { publishToFamily } from './calendar-share.js';
 
 // The family project. Its publishable key is meant to be public; the tables
 // are only reachable through the family functions, per signed-in user.
@@ -330,6 +332,8 @@ export function familySync(ctx) {
         await refreshConnections(ctx);
         await writeBack(ctx).catch(() => {});
       }
+      // Upcoming → 128bit Calendar (calendar-share.js). Never fails the sync.
+      const calendar = await shareCalendar(ctx).catch((err) => ({ error: err.message }));
       const s = state(ctx);
       setState(ctx, {
         last_sync_at: new Date().toISOString(),
@@ -337,7 +341,7 @@ export function familySync(ctx) {
         pulled_total: (s.pulled_total ?? 0) + pulled,
         pushed_total: (s.pushed_total ?? 0) + pushed,
       });
-      return { pulled: pulled + (cloud.pulled ?? 0), pushed, cloud, new_trophies: cloud.new_trophies ?? [] };
+      return { pulled: pulled + (cloud.pulled ?? 0), pushed, cloud, calendar, new_trophies: cloud.new_trophies ?? [] };
     } catch (err) {
       setState(ctx, { last_error: err.message });
       return { pulled: 0, pushed: 0, error: err.message };
@@ -347,6 +351,14 @@ export function familySync(ctx) {
   })();
   running.set(ctx.db, job);
   return job;
+}
+
+async function shareCalendar(ctx) {
+  // Never looked up yet: nothing to say (an empty list would take everything back out).
+  if (!ctx.db.prepare("SELECT 1 FROM kv WHERE key = 'cal.cache'").get()) return { sent: 0, removed: 0, skipped: true };
+  // What Upcoming last found (Home looks it up): a sync never waits on TVmaze & co.
+  const entries = await upcoming(ctx, { withCalendar: false, cachedOnly: true });
+  return publishToFamily(ctx, { rpc: (fn, args) => rpc(ctx, fn, args), entries });
 }
 
 export const familyRpc = rpc;

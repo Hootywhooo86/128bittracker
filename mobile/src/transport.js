@@ -12,6 +12,7 @@ import { familyAdopt } from '../../src/integrations/family-account.js';
 import { createSync } from './sync.js';
 import { createReminders } from './reminders.js';
 import { createWidget } from './widget.js';
+import { createPhoneCalendar } from './phone-calendar.js';
 import { createUpdates } from './updates.js';
 import { connectHealth, pullHealth, openHealthSettings } from './health.js';
 import { setHealthEnabled } from '../../src/integrations/health.js';
@@ -53,6 +54,7 @@ function boot() {
     const reminders = createReminders(ctx, { scheduleSave: store.scheduleSave });
     const updates = createUpdates();
     const widget = createWidget(ctx);
+    const phoneCalendar = createPhoneCalendar(ctx, { scheduleSave: store.scheduleSave });
     const r = createRouter();
 
     r.get('/api/v1', null, () => ({ ...metaInfo(), platform, authenticated: true, password_required: false }));
@@ -87,6 +89,21 @@ function boot() {
       setTimeout(() => location.reload(), 50);
       return [202, { switching: true }];
     });
+    // Upcoming → a calendar on this phone (phone-calendar.js).
+    r.get('/api/v1/phone-calendar', null, () => phoneCalendar.settings());
+    r.get('/api/v1/phone-calendar/calendars', null, async () => {
+      try {
+        return { calendars: await phoneCalendar.calendars() };
+      } catch (err) {
+        throw new HttpError(403, err.code === 'denied' || /not allowed/i.test(err.message ?? '') ? 'Calendar access was not allowed: turn it on in Android Settings → Apps → 128bit Tracker → Permissions' : err.message);
+      }
+    });
+    r.put('/api/v1/phone-calendar', null, async ({ body }) => {
+      if (!body?.calendar_id) return phoneCalendar.off();
+      const res = await phoneCalendar.choose({ calendar_id: body.calendar_id, calendar_name: body.calendar_name });
+      return { ...phoneCalendar.settings(), result: res };
+    });
+    r.post('/api/v1/phone-calendar/sync', null, async () => ({ ...phoneCalendar.settings(), result: await phoneCalendar.run({ force: true }) }));
     // Health Connect: ask once, then read workouts + daily steps.
     r.post('/api/v1/health/connect', null, async () => {
       const res = await connectHealth();
@@ -114,14 +131,14 @@ function boot() {
       return res;
     };
 
-    return { r, store, sync, reminders, updates, widget };
+    return { r, store, sync, reminders, updates, widget, phoneCalendar };
   })();
   return booting;
 }
 
 /** Same contract as the web transport: resolves { status, data }. */
 export async function request(method, path, body) {
-  const { r, store, sync, reminders, widget } = await boot();
+  const { r, store, sync, reminders, widget, phoneCalendar } = await boot();
   const url = new URL('http://device/api/v1' + path);
   try {
     const { route, params, pathMatched } = r.match(method, url.pathname);
@@ -141,6 +158,7 @@ export async function request(method, path, body) {
       if (url.pathname === '/api/v1/alerts/settings' || (url.pathname === '/api/v1/family/sync' && data?.pulled)) reminders.checkAlerts();
       else reminders.refresh();
       widget.refresh();
+      if (!url.pathname.startsWith('/api/v1/phone-calendar')) phoneCalendar.refresh();
       store.scheduleSave();
     }
     return { status, data: data ?? null };

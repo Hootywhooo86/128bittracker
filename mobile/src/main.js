@@ -63,11 +63,12 @@ function openItemUrl(url) {
 }
 App.getLaunchUrl().then((r) => { if (r?.url && /^app\.bit128\.tracker:\/\/item\//.test(r.url)) openItemUrl(r.url); }).catch(() => {});
 
-device().then(({ store, sync, reminders, updates, widget }) => {
-  // The home-screen widget: fresh on open, resume and after every sync.
+device().then(({ store, sync, reminders, updates, widget, phoneCalendar }) => {
+  // The home-screen widget and the phone calendar: fresh on open, resume and after every sync.
   widget.refresh();
-  App.addListener('resume', () => widget.refresh());
-  window.addEventListener('tracker:synced', () => widget.refresh());
+  phoneCalendar.refresh();
+  App.addListener('resume', () => { widget.refresh(); phoneCalendar.refresh(); });
+  window.addEventListener('tracker:synced', () => { widget.refresh(); phoneCalendar.refresh(); });
   updates.startAuto((info) => window.dispatchEvent(new CustomEvent('tracker:update', { detail: info })));
   // Never lose a tap: write the database out as soon as we go to the background.
   App.addListener('pause', () => store.flush());

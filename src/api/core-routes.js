@@ -15,6 +15,7 @@ import { importFile } from '../integrations/imports.js';
 import * as family from '../integrations/family-account.js';
 import { upcoming } from '../integrations/calendar.js';
 import { upcomingIcs } from '../integrations/ics.js';
+import { calendarShareSettings, setCalendarShareSettings } from '../integrations/calendar-share.js';
 import * as alerts from '../integrations/alerts.js';
 import * as hub from '../integrations/hub.js';
 import * as health from '../integrations/health.js';
@@ -152,7 +153,10 @@ export function addCoreRoutes(r, ctx) {
   r.get('/api/v1/calendar', 'read', ({ query }) => upcoming(ctx, { refresh: query.refresh === '1' }));
   // The Upcoming calendar for Google Calendar & co (all-day events, stable UIDs).
   // On the server, a read-only API key also works as ?key= (routes.js) so calendars can subscribe.
-  r.get('/api/v1/calendar.ics', 'read', async () => rawBody(upcomingIcs(await upcoming(ctx)), 'text/calendar; charset=utf-8', '128bit-tracker-upcoming.ics'));
+  // Upcoming → 128bit Calendar (on by default once signed in to a 128bit account).
+  r.get('/api/v1/calendar/share', 'read', () => calendarShareSettings(ctx));
+  r.put('/api/v1/calendar/share', 'write', ({ body }) => setCalendarShareSettings(ctx, body ?? {}));
+  r.get('/api/v1/calendar.ics', 'read', async () => rawBody(upcomingIcs(await upcoming(ctx, { withCalendar: false })), 'text/calendar; charset=utf-8', '128bit-tracker-upcoming.ics'));
   // Release alerts: new episodes of what you watch, next books of series you read.
   r.get('/api/v1/alerts', 'read', async () => ({ settings: alerts.alertSettings(ctx), ...(await alerts.releaseAlerts(ctx)) }));
   r.post('/api/v1/alerts/seen', 'write', ({ body }) => alerts.markAlertsSeen(ctx, body?.keys ?? []));

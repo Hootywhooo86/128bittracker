@@ -757,3 +757,12 @@ html.crt .btn,html.crt .tab[aria-current="page"]{filter:drop-shadow(0 0 5px colo
 .ics-help{font-size:12px;line-height:1.6;margin-top:10px;overflow-wrap:anywhere}
 .alert-toggle{display:flex;gap:12px;align-items:flex-start;background:var(--panel);border:3px solid var(--line);padding:12px;cursor:pointer;font-size:13px;line-height:1.5}
 .alert-toggle input{width:20px;height:20px;accent-color:var(--orange);flex:none;margin-top:2px}
+/* ---------- Upcoming → your calendars (family-ui.js) ---------- */
+.cal-connect{margin-top:14px;display:grid;gap:10px}
+.cal-connect h3.sub{margin:4px 0 0}
+.cal-phone{cursor:default}
+.cal-pick{display:grid;gap:6px;margin-top:10px}
+.cal-pick-row{display:flex;gap:10px;align-items:center;text-align:left;background:var(--bg);border:2px solid var(--line);color:var(--ink);padding:8px;cursor:pointer;font:inherit;font-size:13px;line-height:1.4}
+.cal-pick-row:hover,.cal-pick-row:focus-visible{border-color:var(--teal);outline:none}
+.cal-pick-row i{width:12px;height:12px;flex:none}
+.cal-event-icon{display:grid;place-items:center;background:var(--panel-2)}

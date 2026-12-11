@@ -103,6 +103,7 @@ npm test
   AniList, TVmaze, iTunes, the Steam store, plus TMDB and IGDB with keys.
 - **Imports**: Goodreads, StoryGraph, Letterboxd, MyAnimeList, Audible, Libby, Kindle ([docs/IMPORTS.md](docs/IMPORTS.md)), Netflix, Prime Video, YouTube, GOG Galaxy, Epic ([docs/WATCH-AND-PLAY.md](docs/WATCH-AND-PLAY.md)).
 - **Coming up**: next episodes and game release dates on the Timeline.
+- **Calendars**: Upcoming goes into a calendar on your phone (pick a Google account calendar and it shows in Google Calendar too) and to your 128bit Calendar; 128bit Calendar events show on Upcoming (`docs/EVENTS.md`).
 
 ## Earlier (v0.1–v0.3)
 

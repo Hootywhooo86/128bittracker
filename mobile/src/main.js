@@ -75,6 +75,7 @@ device().then(({ store, sync, reminders, updates, widget, phoneCalendar }) => {
   updates.startAuto((info) => window.dispatchEvent(new CustomEvent('tracker:update', { detail: info })));
   // Never lose a tap: write the database out as soon as we go to the background.
   App.addListener('pause', () => store.flush());
+  trophiesEarned = (list) => reminders.trophies(list).catch((e) => console.warn('trophies:', e.message));
   // Re-plan reminders on open/resume (today may be done, or a new day).
   reminders.refresh();
   App.addListener('resume', () => reminders.refresh());
@@ -117,7 +118,11 @@ async function familyTick() {
   const { request } = await import('./transport.js');
   const { data } = await request('POST', '/family/sync', {});
   if (data?.pulled) window.dispatchEvent(new CustomEvent('tracker:synced'));
+  // Play finished a book / movie / season: "BOOK DONE!" on the phone.
+  if (data?.new_trophies?.length) trophiesEarned(data.new_trophies);
 }
+
+let trophiesEarned = () => {};
 
 // Health Connect: new workouts and the last 7 days' steps, on open and resume,
 // every 30 minutes while on screen, and every 3 hours while the app is still

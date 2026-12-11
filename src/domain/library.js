@@ -123,6 +123,7 @@ export function listItems(ctx, { type, status, q, collection, sort = 'updated', 
 
 export function createItem(ctx, input, { source = 'manual', externalId = null, quiet = false } = {}) {
   const v = validate(input, false);
+  audiobookDone(v.type, v, v.status);
   const now = new Date().toISOString();
   const status = v.status ?? 'planned';
   const res = ctx.db
@@ -164,6 +165,18 @@ function showInput(item, input) {
   return input;
 }
 
+/** An audiobook this far in is finished: the last minutes are often credits or an outro. */
+export const AUDIOBOOK_DONE_PCT = 98;
+
+/** In progress at 98%+ of an audiobook → done (v.meta is JSON text, as validate() gives it). */
+function audiobookDone(type, v, status) {
+  if (type !== 'book' || status !== 'active' || v.meta === undefined) return;
+  const meta = JSON.parse(v.meta);
+  if (meta.format !== 'audiobook' || !(Number(meta.pct ?? meta.listened_pct) >= AUDIOBOOK_DONE_PCT)) return;
+  v.status = 'done';
+  v.meta = JSON.stringify({ ...meta, pct: 100 });
+}
+
 /** Award any trophy the item just earned; flags it as `new_trophy` for the UI. */
 function withTrophy(ctx, item) {
   const earned = checkTrophy(ctx, item);
@@ -179,6 +192,8 @@ export function updateItem(ctx, id, input) {
     const merged = { ...JSON.parse(before.meta), ...JSON.parse(v.meta) };
     for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
     v.meta = JSON.stringify(merged);
+    // Only when this change brings the listening position (not a manual "still listening").
+    if (input.meta?.pct !== undefined || input.meta?.listened_pct !== undefined) audiobookDone(before.type, v, v.status ?? before.status);
   }
   const now = new Date().toISOString();
   if (v.status && v.status !== before.status) {

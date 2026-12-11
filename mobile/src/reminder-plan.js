@@ -23,3 +23,23 @@ export function planReminders(trackers, now = new Date()) {
   }
   return plan;
 }
+
+// A trophy just earned (a sync brought it in): "BOOK DONE!" right away, like Play's EPISODE CLEAR.
+const TROPHY_HEADLINE = {
+  cd: '🏆 BOOK DONE!',
+  vhs: '🏆 MOVIE CLEAR!',
+  tv: '🏆 SEASON CLEAR!',
+  anime: '🏆 SERIES CLEAR!',
+  controller: '🏆 100% COMPLETE!',
+};
+const TROPHY_NAME = { cd: 'Golden CD', vhs: 'Golden VHS', tv: 'Golden TV', anime: 'Golden Idol', controller: 'Golden Controller' };
+
+/** { key, title, body } for one new trophy ({ kind, title, season? }). */
+export function trophyNotification(t) {
+  const what = t.kind === 'tv' && t.season ? `${t.title} · Season ${t.season}` : t.title;
+  return {
+    key: `trophy:${t.kind}:${t.title}:${t.season ?? ''}`,
+    title: TROPHY_HEADLINE[t.kind] ?? '🏆 TROPHY!',
+    body: `${what} — ${TROPHY_NAME[t.kind] ?? 'trophy'} earned`,
+  };
+}

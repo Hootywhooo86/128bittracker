@@ -110,4 +110,16 @@ assert.deepEqual(listCollections(p3).map((l) => l.item_count), [0, 0, 0, 0, 0], 
 // B on A's phone: refused, with the sign-in to open B's own library instead.
 await assert.rejects(() => familySignIn(p1, { email: 'b@x.com', password: 'pw' }), (err) => err.status === 409 && err.extra.code === 'other_account' && err.extra.account.user_id === USERS['b@x.com']);
 assert.equal(listItems(p1, {}).length, 3, 'A\'s phone untouched');
+// Audiobooks: 98% in counts as finished (credits), and Play's "book finished" is an audiobook. Golden CDs.
+asA(`public.set_progress('{"type":"book","title":"Project Hail Mary","ids":{"play":"phm"},"status":"active","meta":{"format":"audiobook","pct":99}}')`);
+await familyRpc(p1, 'log_events', { events: [{ id: 'play-3', app: 'play', type: 'book.finished', at: Date.now(), data: { title: 'Dune Messiah', author: 'Frank Herbert' } }] });
+r = await familySync(p1);
+assert.equal(r.error, undefined, r.error);
+for (const title of ['Project Hail Mary', 'Dune Messiah']) {
+  const b = listItems(p1, { type: 'audiobook' }).find((i) => i.title === title);
+  assert.equal(b?.status, 'done', `${title} finished`);
+  assert.equal(b.meta.format, 'audiobook');
+}
+assert.equal(trophyCounts(p1).cd, 2, 'a Golden CD for each audiobook');
+assert.equal(r.new_trophies.length, 2, 'new trophies reported for the notification');
 console.log('cloud e2e: all checks passed');

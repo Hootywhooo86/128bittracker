@@ -506,6 +506,8 @@ function renderColors(el) {
 }
 const KIND_NAME = { show: 'TV', anime: 'Anime', movie: 'Movies', audiobook: 'Audiobooks', book: 'Books', comic: 'Comics', game: 'Games' };
 // A calendar entry's colour key: audiobooks apart from books.
+// 128bit Calendar's own events on Upcoming: its app colour.
+const calColor = (k) => KIND_COLOR[k] ?? (k === 'event' ? '#818cf8' : '#9a97b8');
 const kindOf = (e) => (e.type === 'book' && e.format === 'audiobook' ? 'audiobook' : e.type ?? (e.kind === 'episode' ? 'show' : 'game'));
 // A library item's colour key, or null for kinds without a colour (comics, podcasts…).
 const itemKind = (i) => (i.type === 'book' && i.meta?.format === 'audiobook' ? 'audiobook' : ['show', 'anime', 'movie', 'book', 'game'].includes(i.type) ? i.type : null);
@@ -607,14 +609,20 @@ function renderCalendar(el, entries) {
     const list = byDay.get(iso(d)) ?? [];
     const kinds = [...new Set(list.map(kindOf))].slice(0, 4);
     cells.push(`<button class="cal-day${iso(d) === today ? ' today' : ''}${iso(d) === cal.day ? ' sel' : ''}${list.length ? ' has' : ''}" data-day="${iso(d)}" aria-label="${iso(d)}${list.length ? `, ${list.length} coming` : ''}">
-      <span>${d}</span><span class="dots">${kinds.map((k) => `<i style="background:${KIND_COLOR[k] ?? '#9a97b8'}"></i>`).join('')}</span></button>`);
+      <span>${d}</span><span class="dots">${kinds.map((k) => `<i style="background:${calColor(k)}"></i>`).join('')}</span></button>`);
   }
   const picked = byDay.get(cal.day) ?? [];
   const label = new Date(cal.day + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const row = (e) => {
     const k = kindOf(e);
     const note = k === 'movie' ? 'In cinemas: start looking for streams' : k === 'audiobook' ? 'Audiobook out' : k === 'book' ? 'Out' : e.detail;
-    return `<div class="cal-entry" style="--c:${KIND_COLOR[k] ?? '#9a97b8'}">
+    // An event made in 128bit Calendar (calendar-share.js).
+    if (k === 'event') {
+      return `<div class="cal-entry" style="--c:${calColor(k)}">
+      <div class="up-cover cal-event-icon">${pxIcon('calendar', 24, calColor(k))}</div>
+      <div><b>${esc(e.title)}</b><div class="muted">128bit Calendar · ${esc(e.detail ?? '')}</div></div></div>`;
+    }
+    return `<div class="cal-entry" style="--c:${calColor(k)}">
       <div class="up-cover">${coverHtml({ title: e.title, cover_url: e.cover_url, px: KIND_NAME[k] ? k : 'show', meta: {} })}</div>
       <div><b>${esc(e.title)}</b><div class="muted">${esc(KIND_NAME[k] ?? k)} · ${esc(k === 'movie' || k === 'book' || k === 'audiobook' ? note : e.detail ?? '')}</div></div></div>`;
   };
@@ -625,7 +633,7 @@ function renderCalendar(el, entries) {
         <b>${esc(start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }).toUpperCase())}</b>
         <button class="btn ghost small" data-month="1" aria-label="Next month">›</button></div>
       <div class="cal-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => `<span class="cal-wd">${d}</span>`).join('')}${cells.join('')}</div>
-      <div class="cal-legend">${['show', 'anime', 'movie', 'audiobook', 'book'].map((k) => `<span><i style="background:${KIND_COLOR[k]}"></i>${KIND_NAME[k]}</span>`).join('')}</div>
+      <div class="cal-legend">${['show', 'anime', 'movie', 'audiobook', 'book'].map((k) => `<span><i style="background:${KIND_COLOR[k]}"></i>${KIND_NAME[k]}</span>`).join('')}${entries.some((e) => e.kind === 'event') ? `<span><i style="background:${calColor('event')}"></i>128bit Calendar</span>` : ''}</div>
     </div>
     <h3 class="sub">${esc(label.toUpperCase())}</h3>
     ${picked.length ? `<div class="cal-list">${picked.map(row).join('')}</div>` : '<p class="muted">Nothing coming that day.</p>'}

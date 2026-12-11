@@ -150,7 +150,7 @@ async function push(ctx, rpc) {
   for (const trophies of chunks(c.trophies)) { await rpc('tracker_push', { payload: { trophies } }); sent += trophies.length; }
   // Coming Up, for 128bitPlay's calendar.
   try {
-    const cal = await upcoming(ctx);
+    const cal = await upcoming(ctx, { withCalendar: false });
     const uidOf = (id) => (id ? ctx.db.prepare('SELECT uid FROM items WHERE id = ?').get(id)?.uid ?? null : null);
     const calendar = cal.filter((e) => e.date).slice(0, 300).map((e) => ({
       date: e.date, kind: e.kind, title: e.title, detail: e.detail ?? null, item_id: uidOf(e.item_id),

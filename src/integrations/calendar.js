@@ -16,6 +16,7 @@ import { serviceConfig } from './services.js';
 import { igdbQuery } from './metadata.js';
 import { hubOn, routedFetch } from './hub.js';
 import { toDay } from '../domain/dates.js';
+import { familyCalendarEntries } from './calendar-share.js';
 
 const TTL = 6 * 3600_000;
 // Shows and anime you finished stay on: their next season is exactly what you don't want to miss.
@@ -30,7 +31,21 @@ const kvGet = (ctx, k) => {
 const kvPut = (ctx, k, v) =>
   ctx.db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, JSON.stringify(v));
 
-export async function upcoming(ctx, { refresh = false } = {}) {
+/**
+ * Everything coming up, by day. `withCalendar` adds the events you made in
+ * 128bit Calendar (calendar-share.js); leave them out when sending Upcoming
+ * to a calendar, so they don't go round in a circle.
+ */
+export async function upcoming(ctx, { refresh = false, withCalendar = true, cachedOnly = false } = {}) {
+  // cachedOnly: what the last lookup found, without looking anything up (for background syncs).
+  const mine = cachedOnly ? (kvGet(ctx, 'cal.cache')?.entries ?? []) : await lookups(ctx, { refresh });
+  if (!withCalendar) return mine;
+  const theirs = familyCalendarEntries(ctx);
+  if (!theirs.length) return mine;
+  return [...mine, ...theirs].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'));
+}
+
+async function lookups(ctx, { refresh = false } = {}) {
   const cached = kvGet(ctx, 'cal.cache');
   // Release dates set by hand show up straight away.
   const sig = ctx.db.prepare("SELECT group_concat(id || ':' || json_extract(meta, '$.release_date') || ':' || status) AS s FROM items WHERE json_extract(meta, '$.release_date') IS NOT NULL").get()?.s ?? '';

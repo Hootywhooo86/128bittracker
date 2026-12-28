@@ -104,6 +104,8 @@ public class FinishedCheckTest {
             out.clear();
             for (StatusBarNotification n : nm.getActiveNotifications()) {
                 if (!FinishedCheck.CHANNEL.equals(n.getNotification().getChannelId())) continue;
+                // Android's own header over several notifications; the app never makes one.
+                if ((n.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
                 out.add(n.getNotification().extras.getString(Notification.EXTRA_TITLE) + " / " + n.getNotification().extras.getCharSequence(Notification.EXTRA_TEXT));
             }
             if (out.size() == expected && i > 2) break;

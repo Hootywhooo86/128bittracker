@@ -53,6 +53,8 @@ dependencies {
     implementation project(':capacitor-android')
     // The background check for finished things (FinishedWorker)
     implementation "androidx.work:work-runtime:$androidxWorkVersion"
+    // WorkManager's ListenableFuture: another library brings in guava at run time only, which hides it from our code.
+    implementation "com.google.guava:guava:33.3.1-android"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

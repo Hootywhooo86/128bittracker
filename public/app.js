@@ -2203,6 +2203,13 @@ const openItemById = guard(async (id) => {
   itemDetail(await api('GET', `/items/${id}`));
 });
 window.addEventListener('tracker:open-item', (e) => openItemById(e.detail?.id));
+// A "BOOK DONE!" notification opens the finished shelf.
+window.addEventListener('tracker:open-finished', guard(async () => {
+  for (let i = 0; !META && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+  await go('stats');
+  await renderFinished();
+  window.scrollTo(0, 0);
+}));
 
 // ---------- boot ----------
 async function boot() {

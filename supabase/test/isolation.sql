@@ -211,6 +211,42 @@ select pg_temp.expect(public.tracker_bump_usage('aaaaaaaa-0000-0000-0000-0000000
 select pg_temp.expect(public.tracker_bump_usage('aaaaaaaa-0000-0000-0000-000000000001', 'tmdb') = 2, 'counted');
 reset role;
 
+-- The phone's background check: its key reads what was finished lately, and nothing else.
+reset role;
+select pg_temp.as_user('aaaaaaaa-0000-0000-0000-000000000001');
+set role authenticated;
+create temp table nk as select public.tracker_notify_key() as j;
+grant select on nk to anon;
+select public.tracker_push(jsonb_build_object('items', jsonb_build_array(
+  jsonb_build_object('id', 'n1', 'type', 'book', 'title', 'Hyperion Audio', 'status', 'done', 'meta', '{"format": "audiobook"}'::jsonb, 'finished_at', now(), 'updated_at', now()),
+  jsonb_build_object('id', 'n2', 'type', 'movie', 'title', 'Old Film', 'status', 'done', 'finished_at', now() - interval '30 days', 'updated_at', now()),
+  jsonb_build_object('id', 'n3', 'type', 'book', 'title', 'Paper Book', 'status', 'done', 'finished_at', now(), 'updated_at', now()),
+  jsonb_build_object('id', 'n4', 'type', 'show', 'title', 'Night Shift', 'status', 'active', 'updated_at', now(),
+    'meta', jsonb_build_object('season', 2, 'seasons', jsonb_build_object('1', jsonb_build_object('p', 8, 'n', 8, 'done', now()), '2', jsonb_build_object('p', 1, 'n', 8)))))));
+reset role;
+select pg_temp.as_user('');
+set role anon;
+select pg_temp.expect((select jsonb_agg(x order by x ->> 'title') from jsonb_array_elements(public.tracker_finished((select j ->> 'key' from nk), now() - interval '1 hour') -> 'items') x
+   where x ->> 'title' in ('Hyperion Audio', 'Old Film', 'Paper Book') or x ->> 'title' like 'Night Shift%')
+  = '[{"kind": "cd", "title": "Hyperion Audio"}, {"kind": "tv", "title": "Night Shift · Season 1"}]'::jsonb, 'finished lately, by key');
+select pg_temp.expect(public.tracker_finished((select j ->> 'key' from nk), null) -> 'items' = '[]'::jsonb, 'no start: nothing old');
+do $$ begin perform public.tracker_finished('tn_wrong', now()); raise exception 'FAILED: a wrong key worked';
+exception when raise_exception then if sqlerrm like 'FAILED%' then raise; end if; end $$;
+do $$ begin perform public.tracker_notify_key(); raise exception 'FAILED: anon made a key';
+exception when insufficient_privilege then null; end $$;
+do $$ begin perform 1 from public.tracker_notify_keys; if found then raise exception 'FAILED: anon read keys'; end if;
+exception when insufficient_privilege then null; end $$;
+select public.tracker_notify_forget((select j ->> 'key' from nk));
+do $$ begin perform public.tracker_finished((select j ->> 'key' from nk), now()); raise exception 'FAILED: a forgotten key worked';
+exception when raise_exception then if sqlerrm like 'FAILED%' then raise; end if; end $$;
+reset role;
+select pg_temp.as_user('bbbbbbbb-0000-0000-0000-000000000002');
+set role authenticated;
+create temp table nkb as select public.tracker_notify_key() as j;
+select pg_temp.expect(not exists (select 1 from jsonb_array_elements(public.tracker_finished((select j ->> 'key' from nkb), now() - interval '1 hour') -> 'items') x
+  where x ->> 'title' in ('Hyperion Audio', 'Night Shift · Season 1')), 'B''s key only sees B');
+reset role;
+
 -- Deleting the account deletes everything.
 reset role;
 select pg_temp.as_user('aaaaaaaa-0000-0000-0000-000000000001');

@@ -79,6 +79,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- BOOK DONE! while the app is closed (FinishedCheck) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Upcoming episodes / releases into a calendar you pick (TrackerCalendarPlugin) -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />

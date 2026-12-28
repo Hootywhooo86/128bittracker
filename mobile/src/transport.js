@@ -12,6 +12,7 @@ import { familyAdopt } from '../../src/integrations/family-account.js';
 import { createSync } from './sync.js';
 import { createReminders } from './reminders.js';
 import { createWidget } from './widget.js';
+import { createNotify } from './notify.js';
 import { createPhoneCalendar } from './phone-calendar.js';
 import { createUpdates } from './updates.js';
 import { connectHealth, pullHealth, openHealthSettings } from './health.js';
@@ -51,7 +52,8 @@ function boot() {
       }
     } catch { /* no storage */ }
     const sync = createSync(ctx, { scheduleSave: store.scheduleSave });
-    const reminders = createReminders(ctx, { scheduleSave: store.scheduleSave });
+    const notify = createNotify(ctx, { scheduleSave: store.scheduleSave });
+    const reminders = createReminders(ctx, { scheduleSave: store.scheduleSave, claim: notify.claim });
     const updates = createUpdates();
     const widget = createWidget(ctx);
     const phoneCalendar = createPhoneCalendar(ctx, { scheduleSave: store.scheduleSave });
@@ -131,14 +133,14 @@ function boot() {
       return res;
     };
 
-    return { r, store, sync, reminders, updates, widget, phoneCalendar };
+    return { r, store, sync, reminders, updates, widget, phoneCalendar, notify };
   })();
   return booting;
 }
 
 /** Same contract as the web transport: resolves { status, data }. */
 export async function request(method, path, body) {
-  const { r, store, sync, reminders, widget, phoneCalendar } = await boot();
+  const { r, store, sync, reminders, widget, phoneCalendar, notify } = await boot();
   const url = new URL('http://device/api/v1' + path);
   try {
     const { route, params, pathMatched } = r.match(method, url.pathname);
@@ -158,6 +160,7 @@ export async function request(method, path, body) {
       if (url.pathname === '/api/v1/alerts/settings' || (url.pathname === '/api/v1/family/sync' && data?.pulled)) reminders.checkAlerts();
       else reminders.refresh();
       widget.refresh();
+      notify.refresh();
       if (!url.pathname.startsWith('/api/v1/phone-calendar')) phoneCalendar.refresh();
       store.scheduleSave();
     }

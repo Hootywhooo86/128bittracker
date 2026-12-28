@@ -32,6 +32,8 @@ const kvPut = (ctx, k, v) =>
 
 const state = (ctx) => kvGet(ctx, 'cloud.state') ?? {};
 const setState = (ctx, patch) => kvPut(ctx, 'cloud.state', { ...state(ctx), ...patch });
+/** Everything the cloud had up to then is in this library (the account server's clock). */
+export const cloudPulledAt = (ctx) => state(ctx).pulled_at ?? null;
 export const cloudOwner = (ctx) => kvGet(ctx, 'cloud.owner');
 export const cloudEnabled = (ctx) => !!state(ctx).enabled;
 

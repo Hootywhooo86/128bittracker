@@ -12,7 +12,7 @@ import { listTrackers } from '../../src/domain/trackers.js';
 import { planReminders, trophyNotification } from './reminder-plan.js';
 import { alertNotificationId, alertNotifications, alertSettings, isAlertNotification } from '../../src/integrations/alerts.js';
 
-export function createReminders(ctx, { scheduleSave = () => {} } = {}) {
+export function createReminders(ctx, { scheduleSave = () => {}, claim = async (list) => list } = {}) {
   let timer = null;
   let asked = false;
   let alertsAt = 0;
@@ -68,7 +68,10 @@ export function createReminders(ctx, { scheduleSave = () => {} } = {}) {
   return {
     /** New trophies from a sync ([{ kind, title, season? }]): a notification each, now. */
     async trophies(list) {
-      if (!Array.isArray(list) || !list.length || !(await permitted())) return;
+      if (!Array.isArray(list) || !list.length || !alertSettings(ctx).finished) return;
+      // The background check may have said so already, while Tracker was closed.
+      list = await claim(list);
+      if (!list.length || !(await permitted())) return;
       const at = new Date(Date.now() + 1000);
       await LocalNotifications.schedule({
         notifications: list.slice(0, 5).map((t) => {

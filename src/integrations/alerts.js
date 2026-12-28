@@ -9,7 +9,7 @@
 // Each alert has a stable key. The phone schedules one notification per key at
 // ~9:00 on the day (kv 'alerts.notified'); the web shows a NEW strip on Home until
 // dismissed (kv 'alerts.seen'). Both fire once per key. Turned off in Settings
-// (kv 'alerts.settings' { release: false }). Runs on the server and the phone.
+// (kv 'alerts.settings' { release: false }; `finished` is the phone's BOOK DONE notifications). Runs on the server and the phone.
 import { upcoming } from './calendar.js';
 import { toDay, addDays } from '../domain/dates.js';
 
@@ -28,12 +28,13 @@ const kvPut = (ctx, k, v) =>
 
 export function alertSettings(ctx) {
   const s = kvGet(ctx, 'alerts.settings') ?? {};
-  return { release: s.release !== false };
+  return { release: s.release !== false, finished: s.finished !== false };
 }
 
 export function setAlertSettings(ctx, input = {}) {
   const s = { ...alertSettings(ctx) };
   if (input.release !== undefined) s.release = !!input.release;
+  if (input.finished !== undefined) s.finished = !!input.finished;
   kvPut(ctx, 'alerts.settings', s);
   return s;
 }

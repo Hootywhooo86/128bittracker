@@ -97,15 +97,21 @@ export async function renderReleaseStrip(el, { onOpen } = {}) {
 export async function renderAlertSettings(el, { toast = () => {} } = {}) {
   if (!el) return;
   let s;
-  try { s = (await get('/alerts')).settings; } catch { s = { release: true }; }
+  try { s = (await get('/alerts')).settings; } catch { s = { release: true, finished: true }; }
   if (!el.isConnected) return;
   el.innerHTML = `<label class="alert-toggle"><input type="checkbox" id="al-release"${s.release ? ' checked' : ''}>
     <span><b>Release alerts</b><br><span class="muted">${platform === 'web'
       ? 'A NEW strip on Home when an episode of a show you watch airs, or the next book of a series you read comes out. The Android app also sends a notification at 9:00 on the day.'
-      : 'A notification at 9:00 on the day a new episode of a show you watch airs, or the next book of a series you read comes out.'}</span></span></label>`;
+      : 'A notification at 9:00 on the day a new episode of a show you watch airs, or the next book of a series you read comes out.'}</span></span></label>
+    ${platform === 'web' ? '' : `<label class="alert-toggle" style="margin-top:10px"><input type="checkbox" id="al-finished"${s.finished ? ' checked' : ''}>
+    <span><b>Finished alerts</b><br><span class="muted">BOOK DONE!, MOVIE CLEAR! and SEASON CLEAR! when you finish something in 128bitPlay, also while Tracker is closed. It checks about every 15 minutes and needs your 128bit account signed in.</span></span></label>`}`;
   el.querySelector('#al-release').addEventListener('change', async (e) => {
     const { status } = await request('PUT', '/alerts/settings', { release: e.target.checked });
     toast(status < 400 ? (e.target.checked ? 'RELEASE ALERTS ON' : 'RELEASE ALERTS OFF') : 'COULD NOT SAVE', status >= 400);
+  });
+  el.querySelector('#al-finished')?.addEventListener('change', async (e) => {
+    const { status } = await request('PUT', '/alerts/settings', { finished: e.target.checked });
+    toast(status < 400 ? (e.target.checked ? 'FINISHED ALERTS ON' : 'FINISHED ALERTS OFF') : 'COULD NOT SAVE', status >= 400);
   });
   const cal = document.createElement('div');
   cal.className = 'cal-connect';

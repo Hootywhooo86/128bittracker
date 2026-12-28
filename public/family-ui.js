@@ -20,7 +20,7 @@ export const FAMILY_APP_COLORS = {
   '128bitsports': '#e879f9', '128bitwallet': '#fbbf24',
 };
 const APP_ICON = {
-  '128bittracker': 'logo', '128bitplay': 'play', '128bitfit': 'dumbbell', '128bitgold': 'coin', '128bitmusic': 'music',
+  '128bittracker': 'chart', '128bitplay': 'play', '128bitfit': 'dumbbell', '128bitgold': 'coin', '128bitmusic': 'music',
   '128bitfantasy': 'ball', '128bittrip': 'arrow', '128bitlife': 'star', healthconnect: 'fire',
   '128bitrecipe': 'chef', '128bitschool': 'pencil', '128bitcalendar': 'calendar', '128bitmeds': 'pill',
   '128bitsports': 'ball', '128bitwallet': 'coin',

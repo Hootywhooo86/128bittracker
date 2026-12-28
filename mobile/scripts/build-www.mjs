@@ -35,6 +35,9 @@ await build({
   logLevel: 'warning',
 });
 
+// Pixel art covers.
+await cp(join(repo, 'public', 'art'), join(www, 'art'), { recursive: true });
+
 // Offline fonts instead of Google Fonts.
 await cp(join(root, 'assets', 'fonts'), join(www, 'fonts'), { recursive: true });
 const css = await readFile(join(repo, 'public', 'app.css'), 'utf8');

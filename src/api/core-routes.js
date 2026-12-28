@@ -3,6 +3,7 @@
 import { HttpError } from './errors.js';
 import { rawBody } from './router.js';
 import * as trackers from '../domain/trackers.js';
+import { finishedShelf } from '../domain/finished.js';
 import * as library from '../domain/library.js';
 import * as stats from '../domain/stats.js';
 import { listEvents } from '../domain/events.js';
@@ -123,6 +124,8 @@ export function addCoreRoutes(r, ctx) {
     if (!/^[a-z][a-z0-9_]{0,23}$/.test(params.kind)) throw new HttpError(400, 'invalid kind');
     return seriesHistory(ctx, params.kind, { lookup: query.lookup !== '0' });
   });
+  // Everything finished, newest first, with how long each took.
+  r.get('/api/v1/stats/finished', 'read', () => finishedShelf(ctx));
   r.get('/api/v1/stats/year/:year', 'read', ({ params }) => {
     const y = Number(params.year);
     if (!Number.isInteger(y) || y < 1970 || y > 2999) throw new HttpError(400, 'invalid year');

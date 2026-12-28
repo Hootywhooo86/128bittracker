@@ -6,6 +6,7 @@ import { sittingWhere, fixSittingTitle } from './sitting.js';
 import { pxIcon, typeIconName } from './pixel-icons.js';
 import { FAMILY_APP_COLORS, appIcon, timelineSources, familyStatsHtml, renderReleaseStrip, renderAlertSettings, addCalendarExport } from './family-ui.js';
 import { pixelCover } from './pixel-cover.js';
+import { skyline, skyFor } from './hibit.js';
 import { mascot, mascotOn, setMascotOn } from './mascot.js';
 import { initSearch } from './search.js';
 import { skeleton, skeletonNow, screenWipe } from './fx.js';
@@ -216,6 +217,7 @@ async function go(name, push = true, { force = false } = {}) {
   curTab = name;
   const p = pane(name);
   for (const [n, el] of Object.entries(panes)) el.hidden = n !== name;
+  placeHero(name);
   if (prev && prev !== name) screenWipe(TAB_ORDER.indexOf(name) >= TAB_ORDER.indexOf(prev) ? 1 : -1);
   if (ready(name) && !force) {
     window.scrollTo(0, prev === name ? window.scrollY : scrollAt[name] ?? 0);
@@ -242,6 +244,32 @@ async function go(name, push = true, { force = false } = {}) {
 }
 const enterTimers = {};
 
+// Home's rooftop: the skyline follows the time of day, and Tape stands on it. On the
+// other tabs Tape waits in the header.
+let heroSky = null;
+function placeHero(name) {
+  const hero = $('#hero');
+  const home = name === 'today';
+  hero.hidden = !home;
+  const m = $('#mascot');
+  if (home) $('#hero-dock').append(m);
+  else if (m.parentElement.id === 'hero-dock') $('.top').insertBefore(m, $('#search-open'));
+  if (!home) return;
+  $('#hero-day').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  const sky = skyFor(new Date().getHours());
+  if (sky !== heroSky) {
+    heroSky = sky;
+    hero.dataset.sky = sky;
+    hero.querySelector('.hero-art').replaceChildren(skyline(sky, Math.min(1080, Math.max(393, innerWidth))));
+  }
+}
+/** What Tape says on Home. */
+function heroSay(text) {
+  const p = $('#hero-say');
+  p.hidden = !text || !mascotOn();
+  p.textContent = text ?? '';
+}
+
 /** Redraw a tab quietly (data mostly cached), keeping the scroll position. */
 async function rerender(name) {
   const p = panes[name];
@@ -249,7 +277,8 @@ async function rerender(name) {
   if (curTab !== name) { p.dataset.stale = '1'; return; }
   const y = window.scrollY;
   try {
-    if (name === 'stats' && p.dataset.sub) await renderHistory(p.dataset.sub, 1);
+    if (name === 'stats' && p.dataset.sub === 'finished') await renderFinished(true);
+    else if (name === 'stats' && p.dataset.sub) await renderHistory(p.dataset.sub, 1);
     else await VIEWS[name]();
     p.dataset.stale = '';
     p.dataset.drawn = String(Date.now());
@@ -439,7 +468,7 @@ const coverSrc = (i) => i.cover_url || (i.meta?.imdb_id ? `https://images.metahu
 const iconKey = (i) => i.px ?? (i.type === 'book' && i.meta?.format === 'audiobook' ? 'audiobook' : i.type);
 const typeIco = (i, size = 12) => { const k = iconKey(i); return pxIcon(typeIconName(k), size, KIND_COLOR[k] ?? 'currentColor'); };
 // No poster: its own 8-bit cover, made from the title and kind.
-const pxCover = (i) => { const k = iconKey(i); return pixelCover(i.title ?? '', k, KIND_COLOR[k] ?? '#9a97b8'); };
+const pxCover = (i) => { const k = iconKey(i); return pixelCover(i.title ?? '', k); };
 const coverHtml = (i) => (coverSrc(i) ? `<img src="${esc(coverSrc(i))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : pxCover(i));
 const loading = (text = 'LOADING') => `<span class="px-loading" role="status">${esc(text)}<i class="dots" aria-hidden="true"></i><i class="cursor" aria-hidden="true"></i></span>`;
 const showKey = (i) => i.meta?.imdb_id ?? i.meta?.kitsu_id ?? i.title.toLowerCase().replace(/[:\s-]*(season|s)\s*\d+$/i, '').trim();
@@ -460,7 +489,7 @@ function playLink(i, ep) {
   if (m.play_id) p.set('key', m.play_id);
   return `bit128://open?${p}`;
 }
-const playBtn = (i, ep, label = '▶ PLAY') => `<a class="btn teal small" href="${esc(playLink(i, ep))}">${label}</a>`;
+const playBtn = (i, ep, label = '▶ PLAY') => `<a class="btn teal small" href="${esc(playLink(i, ep))}">${label.replace('▶', pxIcon('play', 12))}</a>`;
 
 // One colour per kind, everywhere: calendar dots, Continue, the timeline. Changed in
 // settings (🎨 COLOURS) and kept on this device.
@@ -501,7 +530,7 @@ function renderColors(el) {
     <div class="row" style="margin-top:10px"><button class="btn ghost small" id="colors-reset">RESET TO DEFAULT</button></div>`;
   el.querySelectorAll('[data-color]').forEach((i) => i.addEventListener('input', () => saveColors({ [i.dataset.color]: i.value })));
   el.querySelector('#crt-on').addEventListener('change', (e) => setCrt(e.target.checked));
-  el.querySelector('#mascot-on').addEventListener('change', (e) => setMascotOn(e.target.checked));
+  el.querySelector('#mascot-on').addEventListener('change', (e) => { setMascotOn(e.target.checked); if (!e.target.checked) heroSay(''); });
   el.querySelector('#colors-reset').addEventListener('click', () => { saveColors({ ...DEFAULT_COLORS }); renderColors(el); toast('COLOURS RESET'); });
 }
 const KIND_NAME = { show: 'TV', anime: 'Anime', movie: 'Movies', audiobook: 'Audiobooks', book: 'Books', comic: 'Comics', game: 'Games' };
@@ -541,7 +570,7 @@ async function renderContinue(el, cal = null) {
     const pct = u.progress_total ? Math.round((u.progress / u.progress_total) * 100) : null;
     return midway(u)
       ? { i: u, sub: `${ep} · ${Math.round(u.meta.now.pct)}% in`, pct: Math.round(u.meta.now.pct), act: playBtn(u, u.next, '▶ RESUME') }
-      : { i: u, sub: `Next: ${ep}`, pct, act: `<button class="btn teal small" data-watched="${u.id}" data-next="${u.next.number}" data-ep="S${esc(u.next.season)} E${esc(u.next.number)}">✓ WATCHED</button>${playBtn(u, u.next, '▶ PLAY').replace('btn teal small', 'btn ghost small')}` };
+      : { i: u, sub: `Next: ${ep}`, pct, act: `<button class="btn teal small" data-watched="${u.id}" data-next="${u.next.number}" data-ep="S${esc(u.next.season)} E${esc(u.next.number)}">${pxIcon('check', 12)} WATCHED</button>${playBtn(u, u.next, '▶ PLAY').replace('btn teal small', 'btn ghost small')}` };
   };
   const shows = [...byShow.values()].filter((u) => !notOut(u)).sort((a, b) => Number(midway(b)) - Number(midway(a)) || recent(a, b));
   const plain = (filter, verb, label) => active.filter(filter).sort(recent).map((i) => {
@@ -570,6 +599,9 @@ async function renderContinue(el, cal = null) {
   const body = NOW_KINDS.filter((k) => groups[k].length).map((k) => `<div class="now-kind-wrap" style="--c:${KIND_COLOR[k]}">${nowCard(k, groups[k][0])}
       ${groups[k].length > 1 ? `<div class="now-more" aria-label="More ${esc(KIND_NAME[k])}">${groups[k].slice(1, 13).map(mini).join('')}</div>` : ''}</div>`).join('');
   el.innerHTML = `<h2 class="sec">${pxIcon('play', 12)} NOW</h2>${body ? `<div class="now-grid">${body}</div>` : '<div class="empty"><span class="px">NOTHING ON</span>Start something in 128bitPlay, or set something to in progress in the Library, and it shows up here.</div>'}`;
+  const on = NOW_KINDS.flatMap((k) => groups[k]);
+  const first = on.slice().sort((a, b) => recent(a.i, b.i))[0];
+  heroSay(first ? (on.length === 1 ? `${first.i.title} is waiting for you.` : `${on.length} on the go. Back to ${first.i.title}?`) : 'Nothing on. What shall we start?');
   // ✓ WATCHED: the card moves on at once; it goes back if saving fails.
   el.querySelectorAll('[data-watched]').forEach((b) => b.addEventListener('click', async () => {
     const card = b.closest('.now-card');
@@ -659,7 +691,7 @@ async function renderToday() {
   get(`/events?${new URLSearchParams({ after: dayStart, limit: '1' })}`)
     .then((evs) => mascot.mood(evs.length || trackers.some((t) => t.today.total) ? 'idle' : 'sleepy')).catch(() => {});
   view.innerHTML = `
-    <h1 class="view-title"><span class="t">HOME</span> <span class="muted" style="font-size:.6em">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))}</span></h1>
+    <h1 class="sr-only">Home</h1>
     <div id="new-releases"></div>
     <div id="continue">${skeletonNow()}</div>
     <div id="upcoming"></div>
@@ -716,7 +748,7 @@ function trackerCard(t) {
   }
   let btns;
   if (t.kind === 'check') {
-    btns = done ? `<button class="btn teal" disabled>✓ DONE</button>` : `<button class="btn teal" data-log="${t.id}">✓ DONE</button>`;
+    btns = done ? `<button class="btn teal" disabled>${pxIcon('check', 12)} DONE</button>` : `<button class="btn teal" data-log="${t.id}">${pxIcon('check', 12)} DONE</button>`;
   } else if (t.kind === 'count') {
     const big = t.target >= 1000 ? [500, 1000] : t.target >= 20 ? [1, 5] : [1];
     btns = big.map((v) => `<button class="btn teal" data-log="${t.id}" data-value="${v}">+${v}</button>`).join('');
@@ -824,7 +856,8 @@ async function renderLibrary() {
     <p class="view-sub">Everything you play, watch, read and listen to. 128bitplay games show up here on their own.</p>
     <div class="row" style="margin-bottom:16px">
       <button class="btn" id="add-item">+ ADD</button>
-      <button class="btn ghost" id="import-lib">⬆ IMPORT</button>
+      <button class="btn ghost" id="import-lib">IMPORT</button>
+      <button class="btn ghost" id="lib-finished">${pxIcon('trophy', 12, '#ffc72c')} FINISHED</button>
       <input class="input" id="lib-q" type="search" placeholder="Search title or creator" aria-label="Search library" value="${esc(state.libQuery)}" style="flex:1;min-width:180px">
     </div>
     <div class="chips lists-strip" role="group" aria-label="Lists">
@@ -842,6 +875,7 @@ async function renderLibrary() {
     ${items.length ? libSections(items) : `<div class="empty"><span class="px">NOTHING HERE YET</span>Add a game, show or book — or connect 128bitplay from the Sync tab.</div>`}`;
   $('#add-item').addEventListener('click', () => itemModal());
   $('#import-lib').addEventListener('click', importModal);
+  $('#lib-finished').addEventListener('click', guard(async () => { await go('stats'); await renderFinished(); window.scrollTo(0, 0); }));
   $('#new-list').addEventListener('click', () => listModal());
   view.querySelectorAll('[data-list]').forEach((b) => b.addEventListener('click', () => { state.libList = Number(b.dataset.list); guard(renderLibrary)().then(() => window.scrollTo(0, 0)); }));
   let t;
@@ -1337,6 +1371,16 @@ function sittingLine(e) {
   return `<div class="tl-sit">🕒 ${esc(clock)}${where ? ` · ⏱ ${esc(where)}${d.finished ? '' : ' · stopped here'}` : ''}</div>`;
 }
 
+// Event titles start with an emoji (older events, notifications): show the pixel icon instead.
+const LEAD_EMOJI = /^(?:\p{Extended_Pictographic}[\uFE0F\u200D]*)+\s*/u;
+const EMOJI_ICON = { '🎮': 'controller', '🕹': 'controller', '🎬': 'movie', '📺': 'show', '🌸': 'anime', '📚': 'book', '📖': 'book', '🎧': 'audiobook', '💥': 'comic', '🗯': 'manga', '🎵': 'music',
+  '🎙': 'podcast', '🏆': 'trophy', '🏁': 'trophy', '🔥': 'fire', '💪': 'dumbbell', '💰': 'coin', '🏈': 'ball', '⭐': 'star', '✅': 'check' };
+const lead = (title, c) => {
+  const m = title.match(LEAD_EMOJI);
+  const icon = m && EMOJI_ICON[[...m[0]][0]];
+  return icon ? `<span class="tl-ico">${pxIcon(icon, 16, c)}</span>` : '';
+};
+
 function tlItem(e) {
   const k = mediaKind(e);
   const c = (k && KIND_COLOR[k]) || APP_COLORS[e.source] || '#9a97b8';
@@ -1347,10 +1391,15 @@ function tlItem(e) {
   const bar = e.type.endsWith('.session') && Number.isFinite(to) ? `<div class="tl-bar" title="${Number.isFinite(from) ? from : 0}% → ${to}%"><span style="left:${Math.min(from || 0, to)}%;width:${Math.max(1, to - Math.min(from || 0, to))}%"></span></div>` : '';
   // Trophies show their golden pixel art (VHS, TV, idol, controller, CD).
   const art = e.type === 'trophy.earned' && TROPHY_NAMES[d.kind] ? `<span class="tl-trophy">${trophySvg(d.kind, 28)}</span>` : '';
-  return `<div class="tl-item" style="--c:${c}"><div class="tl-title">${art}${esc(title)}</div>${bar}${sittingLine(e)}
+  return `<div class="tl-item" style="--c:${c}"><div class="tl-title">${art || lead(title, c)}${esc(title.replace(LEAD_EMOJI, ''))}</div>${bar}${sittingLine(e)}
     <div class="tl-meta"><span class="app-tag" style="--c:${c}">${esc(e.source.replace('128bit', '').toUpperCase() || e.source)}</span>
-      <span>${esc(e.type)}</span><span>${new Date(e.occurred_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span></div></div>`;
+      <span>${esc(eventWords(e.type))}</span><span>${new Date(e.occurred_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span></div></div>`;
 }
+
+const EVENT_WORDS = { 'item.added': 'Added', 'item.started': 'Started', 'item.completed': 'Finished', 'item.finished': 'Finished', 'item.session': 'Session', 'item.rated': 'Rated',
+  'listen.session': 'Listened', 'watch.session': 'Watched', 'read.session': 'Read' };
+/** "book.finished" → "Book finished". */
+const eventWords = (t) => EVENT_WORDS[t] ?? String(t).replace(/[._]/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 function describe(e) {
   const d = e.data ?? {};
@@ -1376,7 +1425,7 @@ async function renderStats() {
   delete view.dataset.sub;
   const year = new Date().getFullYear();
   const get = (p) => api('GET', p, undefined, { pane: 'stats' });
-  const [s, pixels, tro] = await Promise.all([get('/stats'), get(`/stats/year/${year}`), get('/trophies')]);
+  const [s, pixels, tro, fin] = await Promise.all([get('/stats'), get(`/stats/year/${year}`), get('/trophies'), get('/stats/finished')]);
   const lib = Object.entries(s.library).sort((a, b) => b[1].total - a[1].total);
   // Only the last week's trophies get their own line, so the shelf doesn't fill up; the counts keep them all.
   const recentTrophies = tro.trophies.filter((t) => Date.now() - Date.parse(t.earned_at) < 7 * 86400_000).slice(0, 24);
@@ -1412,6 +1461,9 @@ async function renderStats() {
     <div class="shelf">${TROPHY_KINDS.map((k) => `<div class="shelf-slot ${tro.counts[k] ? 'won' : ''}">${trophySvg(k, 64, { locked: !tro.counts[k], glint: !!tro.counts[k] })}
       <div class="px shelf-n">×${tro.counts[k]}</div><div class="shelf-for">${TROPHY_FOR[k]}</div></div>`).join('')}</div>
     ${recentTrophies.length ? `<div class="shelf-list">${recentTrophies.map((t) => `<div class="shelf-item" title="${esc(TROPHY_NAMES[t.kind])} · ${new Date(t.earned_at).toLocaleDateString()}">${trophySvg(t.kind, 36)}<span>${esc(t.title)}</span></div>`).join('')}</div>` : `<p class="muted" style="font-size:13px;margin:10px 0 0">${tro.trophies.length ? 'Trophies you win show here for a week; the shelf above keeps count of them all.' : 'Finish a movie, a show season, an anime or an audiobook, or 100% a game, to earn your first golden trophy.'}</p>`}
+    <h2 class="sec">FINISHED <span class="muted">${fin.total}</span></h2>
+    ${fin.total ? `<div class="fin-shelf fin-preview">${fin.items.slice(0, 3).map(finSpot).join('')}</div>
+    <button class="btn teal" id="open-finished">SEE THE WHOLE SHELF</button>` : '<p class="muted" style="font-size:13px">Everything you finish lands here, with how long it took.</p>'}
     <h2 class="sec">THE NUMBERS</h2>
     <div class="kpis">
       ${kpi('DONE TODAY', `${s.habits.done_today}/${s.habits.count}`, 'habits')}
@@ -1430,6 +1482,8 @@ async function renderStats() {
     ${lib.length ? `<div class="table-wrap"><table class="lib-stats"><thead><tr><th>TYPE</th><th class="n">TOTAL</th><th class="n">ACTIVE</th><th class="n">DONE</th><th class="n">TIME</th></tr></thead><tbody>
       ${lib.map(([t, v]) => `<tr data-history="${esc(t)}" tabindex="0" title="Everything you've ${t === 'audiobook' ? 'listened to' : 'watched / read / played'}"><td>${pxIcon(typeIconName(t), 12, KIND_COLOR[t] ?? 'currentColor')} ${esc(t)}</td><td class="n">${v.total}</td><td class="n">${v.active ?? 0}</td><td class="n">${v.done ?? 0}</td><td class="n">${v.minutes ? fmtMin(v.minutes) : '—'}</td></tr>`).join('')}
     </tbody></table></div>` : `<p class="muted">Library is empty.</p>`}`;
+  $('#open-finished')?.addEventListener('click', guard(async () => { await renderFinished(); window.scrollTo(0, 0); }));
+  bindItems(view);
   // Tap a type: everything of it you've watched, read or listened to, by series.
   view.querySelectorAll('[data-history]').forEach((r) => {
     const open = guard(() => renderHistory(r.dataset.history));
@@ -1443,6 +1497,62 @@ async function renderStats() {
     $('#px-day').innerHTML = dayLine(byDay.get(c.dataset.day));
   }));
 }
+// ---------- STATS → the finished shelf ----------
+const bindItems = (el) => el.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', guard(async () => itemDetail(await api('GET', `/items/${b.dataset.item}`)))));
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** "3 days", "5 weeks", "4 months": calendar time from start to finish. */
+const fmtDays = (d) => (d <= 21 ? plural(d, 'day') : d < 70 ? plural(Math.round(d / 7), 'week') : d < 700 ? plural(Math.round(d / 30.4), 'month') : plural(Math.round(d / 365), 'year'));
+/** One finished thing standing on the shelf: its cover, and how long it took on the plaque. */
+function finSpot(e) {
+  const c = KIND_COLOR[e.kind] ?? '#9a97b8';
+  const when = e.finished_at ? new Date(e.finished_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const span = e.days === 1 ? 'one day' : e.days ? fmtDays(e.days) : null;
+  const took = [e.minutes ? fmtMin(e.minutes) : null, span].filter(Boolean);
+  const name = `${e.title}${e.season ? ` · Season ${e.season}` : ''}`;
+  return `<button class="fin" data-item="${e.item_id}" style="--c:${c}" aria-label="${esc(`${name}. ${took.length ? `Took ${took.join(e.days === 1 ? ' in ' : ' over ')}` : 'Time not recorded'}.${when ? ` Finished ${when}.` : ''}`)}">
+    <span class="fin-cover">${e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : pixelCover(e.title, e.kind)}</span>
+    <span class="fin-plaque"><b>${took[0] ?? 'No time'}</b><span>${took[1] ? `${e.days === 1 ? 'in' : 'over'} ${took[1]}` : took.length ? (e.minutes ? 'spent' : 'to finish') : 'recorded'}</span></span>
+    <span class="fin-title">${esc(e.title)}${e.season ? ` <i>S${e.season}</i>` : ''}</span>
+    <span class="fin-when">${esc(when)}</span></button>`;
+}
+const FIN_SORTS = { new: 'Newest', long: 'Longest', quick: 'Quickest' };
+async function renderFinished(quiet = false) {
+  const view = pane('stats');
+  view.dataset.sub = 'finished';
+  if (!quiet) view.innerHTML = `<p style="margin-top:30px">${loading('DUSTING THE SHELF')}</p>`;
+  const fin = await api('GET', '/stats/finished', undefined, { fresh: true });
+  if (view.dataset.sub !== 'finished') return;
+  const kinds = [...new Set(fin.items.map((e) => e.kind))].sort((a, b) => fin.items.filter((e) => e.kind === b).length - fin.items.filter((e) => e.kind === a).length);
+  if (!kinds.includes(state.finKind)) state.finKind = '';
+  const draw = () => {
+    const sort = state.finSort ?? 'new';
+    const list = fin.items.filter((e) => !state.finKind || e.kind === state.finKind);
+    const minutes = list.reduce((a, e) => a + (e.minutes ?? 0), 0);
+    // Longest and quickest go by time spent; what has none sits at the end.
+    if (sort !== 'new') list.sort((a, b) => (a.minutes == null) - (b.minutes == null) || (sort === 'long' ? b.minutes - a.minutes : a.minutes - b.minutes) || (b.days ?? 0) - (a.days ?? 0));
+    const groups = new Map();
+    for (const e of list) {
+      const g = sort !== 'new' ? '' : e.finished_at ? new Date(e.finished_at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'Some time ago';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(e);
+    }
+    view.innerHTML = `
+      <div class="row" style="margin-bottom:10px"><button class="btn ghost small" id="h-back">← STATS</button></div>
+      <h1 class="view-title"><span class="o">FINISHED</span></h1>
+      <p class="view-sub">${plural(list.length, 'thing')} completed${minutes ? `, ${fmtMin(minutes)} well spent` : ''}.</p>
+      ${fin.total ? `<div class="chips" role="group" aria-label="Kind"><button class="chip" data-fk="" aria-pressed="${!state.finKind}">All ${fin.total}</button>
+        ${kinds.map((k) => `<button class="chip" data-fk="${esc(k)}" aria-pressed="${state.finKind === k}">${pxIcon(typeIconName(k), 12, KIND_COLOR[k] ?? 'currentColor')} ${esc(KIND_NAME[k] ?? k)} ${fin.items.filter((e) => e.kind === k).length}</button>`).join('')}</div>
+      <div class="chips" role="group" aria-label="Order">${Object.entries(FIN_SORTS).map(([k, v]) => `<button class="chip" data-fs="${k}" aria-pressed="${sort === k}">${v}</button>`).join('')}</div>
+      ${[...groups].map(([g, es]) => `${g ? `<h2 class="sec">${esc(g.toUpperCase())} <span class="muted">${es.length}</span></h2>` : ''}<div class="fin-shelf">${es.map(finSpot).join('')}</div>`).join('')}`
+    : '<div class="empty"><span class="px">AN EMPTY SHELF</span>Finish a movie, a season, a book or a game and it stands here, with how long it took you.</div>'}`;
+    $('#h-back').addEventListener('click', guard(async () => { await renderStats(); window.scrollTo(0, 0); }));
+    view.querySelectorAll('[data-fk]').forEach((b) => b.addEventListener('click', () => { state.finKind = b.dataset.fk; draw(); }));
+    view.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', () => { state.finSort = b.dataset.fs; draw(); }));
+    bindItems(view);
+  };
+  draw();
+}
+
 // ---------- STATS → one kind, by series ----------
 const HISTORY_HEAD = { audiobook: 'AUDIOBOOKS YOU\'VE LISTENED TO', book: 'BOOKS YOU\'VE READ', show: 'SHOWS YOU\'VE WATCHED', anime: 'ANIME YOU\'VE WATCHED',
   movie: 'MOVIES YOU\'VE WATCHED', comic: 'COMICS YOU\'VE READ', game: 'GAMES YOU\'VE PLAYED' };

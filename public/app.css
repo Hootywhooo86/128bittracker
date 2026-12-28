@@ -591,14 +591,12 @@ h2.sec .pxi,summary.sec .pxi,h3.sub .pxi{vertical-align:-1px;margin-right:2px}
 /* ---------- mascot ---------- */
 .mascot{flex:none;background:none;border:0;padding:0;cursor:pointer;position:relative;line-height:0;width:32px;height:32px}
 .mascot[hidden]{display:none}
-.mascot-svg{image-rendering:pixelated;display:block}
 .mascot .mf2{opacity:0}
 .mascot .mf1{animation:m-a var(--m,1.2s) steps(1) infinite}
 .mascot .mf2{animation:m-b var(--m,1.2s) steps(1) infinite}
-.mascot[data-pose="idle"] .mascot-svg{animation:px-bob 1.2s steps(1,end) infinite}
-.mascot[data-pose="cheer"]{--m:.36s}.mascot[data-pose="cheer"] .mascot-svg{animation:m-jump .36s steps(2) infinite}
+.mascot[data-pose="cheer"]{--m:.36s}
 .mascot[data-pose="hype"]{--m:.24s}
-.mascot[data-pose="sleepy"]{--m:2.2s}.mascot[data-pose="sleepy"] .mascot-svg{opacity:.8}
+.mascot[data-pose="sleepy"]{--m:2.2s}
 @keyframes m-a{50%{opacity:0}}
 @keyframes m-b{0%{opacity:0}50%{opacity:1}}
 @keyframes m-jump{50%{transform:translateY(-4px)}}
@@ -766,3 +764,78 @@ html.crt .btn,html.crt .tab[aria-current="page"]{filter:drop-shadow(0 0 5px colo
 .cal-pick-row:hover,.cal-pick-row:focus-visible{border-color:var(--teal);outline:none}
 .cal-pick-row i{width:12px;height:12px;flex:none}
 .cal-event-icon{display:grid;place-items:center;background:var(--panel-2)}
+
+/* ==================================================================
+   128bit look: lit pixel art. Panels have a top-left light and a dark
+   underside, covers glow in their kind's colour, Home opens on a skyline.
+   ================================================================== */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:root{--lit:#45457f}
+.px-cover{image-rendering:pixelated;object-fit:cover;width:100%;height:100%;display:block;transform:scaleX(var(--flip,1));filter:hue-rotate(var(--hue,0deg))}
+
+/* Home: the rooftop */
+.hero{position:relative;margin:0 -16px 6px;height:128px;overflow:hidden;background:#1b1450}
+.hero[hidden]{display:none}
+.hero-art canvas{position:absolute;left:50%;bottom:0;transform:translateX(-50%);display:block;image-rendering:pixelated}
+.hero-day{position:absolute;left:16px;top:12px;font-size:9px;line-height:1.4;color:#fff;text-shadow:0 1px 0 #07061a,1px 0 0 #07061a,-1px 0 0 #07061a,0 -1px 0 #07061a,0 2px 0 #07061a}
+.hero-dock{position:absolute;left:16px;bottom:12px;width:48px;height:48px}
+.hero-say{position:absolute;left:76px;right:16px;bottom:26px;width:fit-content;max-width:calc(100% - 92px);background:#f4f1ff;color:#14142e;font-weight:700;font-size:13px;line-height:1.35;
+  padding:6px 10px;box-shadow:0 2px 0 #a3a6c2,0 -2px 0 #fff,2px 0 0 #dcdff0,-2px 0 0 #fff;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hero-say[hidden]{display:none}
+.hero-dock .mascot-say{display:none}
+@media (min-width:1080px){.hero{margin:0 0 6px}}
+
+/* Tape at 48px */
+.mascot{width:48px;height:48px}
+.top .mascot{margin:-10px 0}
+.mascot-art{position:relative;display:block;width:48px;height:48px}
+.mascot-art img{position:absolute;inset:0;image-rendering:pixelated}
+.mascot[data-pose="idle"] .mascot-art{animation:px-bob 1.2s steps(1,end) infinite}
+.mascot[data-pose="cheer"] .mascot-art{animation:m-jump .36s steps(2) infinite}
+@media (prefers-reduced-motion:reduce){.mascot-art,.mascot .mf1,.mascot .mf2{animation:none!important}}
+
+/* panels */
+.card,.tile,.kpi,.now-card,.cal,.up-card,.h-group,.px-sec,.fam-card,.family{
+  background-image:linear-gradient(180deg,#24244c,#181836 40%,#121229);border-color:#0a0a1a;
+  box-shadow:inset 0 2px 0 var(--lit),inset 2px 0 0 #2f2f5e,inset 0 -2px 0 #0b0b1d,5px 5px 0 var(--shadow)}
+.now-card,.tile.kinded,.tile.kinded:hover{border-left-color:var(--c,var(--k))}
+.now-card{background-image:radial-gradient(260px 150px at 58px 60px,color-mix(in srgb,var(--c) 22%,transparent),transparent),linear-gradient(180deg,#24244c,#181836 40%,#121229)}
+.card.done{border-color:var(--teal)}
+.now-cover,.fin-cover{box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 65%,#fff),0 0 0 4px #07071a,0 0 18px color-mix(in srgb,var(--c) 45%,transparent)}
+.now-cover{clip-path:none;margin:4px 2px 4px 4px;overflow:visible}
+@media (max-width:520px){.now-cover{width:96px;height:128px}}
+
+/* buttons: a lit top edge and a two-tone face */
+.btn{background-image:linear-gradient(180deg,#ffffff8c 0 2px,#ffffff24 2px 50%,#0000 50%,#00000024 50%)}
+.btn.ghost{background-image:linear-gradient(180deg,#6262a0 0 2px,#30305e 2px 50%,#252550 50%);border-color:#0a0a1a}
+.btn .pxi{vertical-align:-2px;margin-right:2px}
+/* progress: a lit tube */
+.bar i{background:#090918;border-color:#090918}
+.bar i.on{background:linear-gradient(180deg,color-mix(in srgb,var(--c,var(--teal)) 45%,#fff) 0 2px,var(--c,var(--teal)) 2px 55%,color-mix(in srgb,var(--c,var(--teal)) 65%,#000) 55%);border-color:transparent}
+.chip[aria-pressed="true"]{background:#0f3a3c}
+/* thumbs: nothing smaller than 40px to tap */
+@media (pointer:coarse){.btn.small,.chip{min-height:40px}.btn.small{display:inline-flex;align-items:center;justify-content:center;gap:4px}}
+/* phone: filters scroll sideways instead of pushing your things off the screen */
+@media (max-width:760px){
+  .pane .chips{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none;overscroll-behavior-x:contain}
+  .pane .chips::-webkit-scrollbar{display:none}.pane .chips>*{flex:none}
+}
+
+/* the finished shelf: covers standing on wood, how long it took on a brass plaque */
+.fin-shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:0 0;margin:0 0 18px;background:linear-gradient(180deg,#15101d,#1d1420);border:4px solid #3a1f1c;border-top-color:#7c432c;border-bottom:0;padding:0}
+.fin{display:grid;grid-template-rows:auto auto auto 1fr;justify-items:center;align-content:start;background:none;border:0;padding:14px 6px 10px;cursor:pointer;color:var(--ink);font:inherit;min-width:0;position:relative}
+.fin-cover{width:84px;height:112px;overflow:hidden;display:block;position:relative;z-index:1;background:var(--panel-2);transition:transform .12s steps(2)}
+.fin-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.fin:hover .fin-cover{transform:translateY(-4px)}
+.fin:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+/* the plank runs edge to edge under every cover */
+.fin-plaque{width:calc(100% + 12px);margin-top:4px;padding:7px 4px 8px;text-align:center;line-height:1.3;
+  background:linear-gradient(180deg,#dc9a55 0 2px,#8f5232 2px 45%,#6f3c29 45% calc(100% - 4px),#2c1620 calc(100% - 4px))}
+.fin-plaque b{display:block;font-size:14px;color:#ffe9a8;text-shadow:0 1px 0 #2c1620}
+.fin-plaque span{font-size:12px;color:#f3d3b0}
+.fin-title{font-size:13px;font-weight:700;line-height:1.3;margin-top:8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}
+.fin-title i{font-style:normal;color:var(--c)}
+.fin-when{font-size:12px;color:#b5b2d0;margin-top:3px}
+.fin-preview{margin-bottom:14px}
+@media (max-width:760px){.fin-preview{grid-template-columns:repeat(3,1fr)}}
+.tl-ico{display:inline-block;margin-right:7px;vertical-align:-3px;line-height:0}

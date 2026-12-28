@@ -38,3 +38,13 @@ test('trophy notifications: BOOK DONE for a Golden CD, season named for a TV', a
   assert.match(trophyNotification({ kind: 'tv', title: 'Severance', season: 2 }).body, /Severance · Season 2/);
   assert.notEqual(n.key, trophyNotification({ kind: 'cd', title: 'Dune' }).key);
 });
+
+test('finished while closed: the job gets the server time and what this library knows', async () => {
+  const { notifyPlan } = await import('../src/notify-plan.js');
+  const { trophyNotification } = await import('../src/reminder-plan.js');
+  const k = { key: 'tn_x', at: '2026-12-28T10:00:00+00:00', url: 'https://x', anon: 'a', user_id: 'u' };
+  const known = [{ kind: 'tv', title: 'Severance · Season 2' }];
+  assert.deepEqual(notifyPlan(k, null, known), { url: 'https://x', anon: 'a', key: 'tn_x', since: k.at, known: ['tv|Severance · Season 2'] });
+  assert.equal(notifyPlan(k, '2026-12-28T11:00:00+00:00', []).since, '2026-12-28T11:00:00+00:00');
+  assert.equal(trophyNotification({ kind: 'tv', title: 'Severance · Season 2', season: 2 }).body, 'Severance · Season 2 — Golden TV earned');
+});

@@ -90,7 +90,7 @@ public class ContinueWidgetProvider extends AppWidgetProvider {
         return views;
     }
 
-    private static PendingIntent open(Context context, String url, int requestCode) {
+    static PendingIntent open(Context context, String url, int requestCode) {
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url), context, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

@@ -78,6 +78,15 @@ local notifications for the next 7 days. It skips today once the habit is
 done, and re-plans whenever you open the app or log something. Android asks
 for notification permission the first time.
 
+## Finished alerts (also while the app is closed)
+
+Finish a book, movie or season in 128bitPlay and the phone says **BOOK DONE!** A native
+job (`FinishedWorker.java`, WorkManager) asks the account server about every 15 minutes,
+app open or not. It holds its own key, which can only read what was finished lately
+(`tracker_finished` in `supabase/tracker.sql`). It needs the 128bit account signed in.
+Android may delay it in battery saver, and *Force stop* pauses it until the next open.
+Switch: **Sync → Finished alerts**.
+
 ## Backups
 
 With a server linked, every sync that changed something also uploads a full

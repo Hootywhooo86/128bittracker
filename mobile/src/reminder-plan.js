@@ -36,7 +36,8 @@ const TROPHY_NAME = { cd: 'Golden CD', vhs: 'Golden VHS', tv: 'Golden TV', anime
 
 /** { key, title, body } for one new trophy ({ kind, title, season? }). */
 export function trophyNotification(t) {
-  const what = t.kind === 'tv' && t.season ? `${t.title} · Season ${t.season}` : t.title;
+  // A season's trophy usually already names it ("Severance · Season 2").
+  const what = t.kind === 'tv' && t.season && !/ · Season \d+$/.test(t.title) ? `${t.title} · Season ${t.season}` : t.title;
   return {
     key: `trophy:${t.kind}:${t.title}:${t.season ?? ''}`,
     title: TROPHY_HEADLINE[t.kind] ?? '🏆 TROPHY!',

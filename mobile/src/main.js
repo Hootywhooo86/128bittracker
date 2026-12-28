@@ -27,7 +27,7 @@ App.addListener('appUrlOpen', async ({ url }) => {
     window.dispatchEvent(new CustomEvent('tracker:synced'));
     return;
   }
-  if (where === 'item') return openItemUrl(url);
+  if (where === 'item' || where === 'finished') return openItemUrl(url);
   if (where !== 'auth') return;
   const { Browser } = await import('@capacitor/browser');
   Browser.close().catch(() => {});
@@ -58,18 +58,22 @@ function openItemUrl(url) {
   lastItemUrl = url;
   setTimeout(() => { if (lastItemUrl === url) lastItemUrl = ''; }, 3000);
   const u = new URL(url);
+  // A "BOOK DONE!" notification: the finished shelf.
+  if (/^app\.bit128\.tracker:\/\/finished/.test(url)) return void window.dispatchEvent(new CustomEvent('tracker:open-finished'));
   const id = Number(u.pathname.replace(/^\/+/, '').split('/')[u.host ? 0 : 1]);
   if (Number.isInteger(id) && id > 0) window.dispatchEvent(new CustomEvent('tracker:open-item', { detail: { id } }));
 }
-App.getLaunchUrl().then((r) => { if (r?.url && /^app\.bit128\.tracker:\/\/item\//.test(r.url)) openItemUrl(r.url); }).catch(() => {});
+App.getLaunchUrl().then((r) => { if (r?.url && /^app\.bit128\.tracker:\/\/(item\/|finished)/.test(r.url)) openItemUrl(r.url); }).catch(() => {});
 
 // For the emulator test (androidTest/PhoneCalendarAppTest): the app's own API, in-process.
 window.__trackerRequest = async (...a) => (await import('./transport.js')).request(...a);
 
-device().then(({ store, sync, reminders, updates, widget, phoneCalendar }) => {
+device().then(({ store, sync, reminders, updates, widget, phoneCalendar, notify }) => {
   // The home-screen widget and the phone calendar: fresh on open, resume and after every sync.
   widget.refresh();
   phoneCalendar.refresh();
+  // BOOK DONE while Tracker is closed: the background check knows what this library has.
+  notify.refresh();
   App.addListener('resume', () => { widget.refresh(); phoneCalendar.refresh(); });
   window.addEventListener('tracker:synced', () => { widget.refresh(); phoneCalendar.refresh(); });
   updates.startAuto((info) => window.dispatchEvent(new CustomEvent('tracker:update', { detail: info })));

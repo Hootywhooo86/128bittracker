@@ -894,6 +894,75 @@ grant execute on function public.get_public_list(text), public.get_public_profil
 -- Only the connect Edge Function (service role) counts lookups.
 revoke all on function public.tracker_bump_usage(uuid, text) from public, anon, authenticated;
 grant execute on function public.tracker_bump_usage(uuid, text) to service_role;
+
+-- ---------- "BOOK DONE!" while the Tracker app is closed ----------
+-- The phone's background check can't use the account's sign-in (refreshing it there would sign
+-- the app out), so it holds its own key. All that key can do is ask what was finished lately.
+
+create table if not exists public.tracker_notify_keys (
+  key_hash bytea primary key,
+  user_id uuid not null references auth.users on delete cascade,
+  created_at timestamptz not null default now(),
+  used_at timestamptz not null default now()
+);
+create index if not exists tracker_notify_keys_user on public.tracker_notify_keys (user_id, used_at);
+alter table public.tracker_notify_keys enable row level security;
+
+-- A new key for this phone (shown once, stored hashed). The ten used last are kept.
+create or replace function public.tracker_notify_key() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := tracker_me();
+  k text := 'tn_' || replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+begin
+  insert into tracker_notify_keys (key_hash, user_id) values (sha256(convert_to(k, 'UTF8')), me);
+  delete from tracker_notify_keys where user_id = me and key_hash not in (
+    select key_hash from tracker_notify_keys where user_id = me order by used_at desc, created_at desc limit 10);
+  return jsonb_build_object('key', k, 'at', now());
+end $$;
+
+-- Signed out, or switched off: the key stops working.
+create or replace function public.tracker_notify_forget(notify_key text) returns void
+language sql security definer set search_path = public as $$
+  delete from tracker_notify_keys where key_hash = sha256(convert_to(notify_key, 'UTF8'))
+$$;
+
+-- What earned a trophy since `since`: { at, items: [{ kind, title }] }, titles as the app names
+-- its trophies ("Severance · Season 2"). Rows touched since then (two minutes' overlap, for
+-- writes still in flight) that were finished in the last three days before it: an old finish
+-- whose rating changed isn't news. The phone keeps which ones it already told you about.
+create or replace function public.tracker_finished(notify_key text, since timestamptz default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid;
+  out jsonb;
+begin
+  update tracker_notify_keys set used_at = now() where key_hash = sha256(convert_to(notify_key, 'UTF8')) returning user_id into me;
+  if me is null then raise exception 'Unknown key'; end if;
+  if since is null then return jsonb_build_object('at', now(), 'items', '[]'::jsonb); end if;
+  since := least(since, now());
+  with touched as (
+    select * from tracker_items where user_id = me and not deleted and synced_at > since - interval '2 minutes'
+  ), won as (
+    select case when type = 'movie' then 'vhs' else 'cd' end as kind, title, finished_at as done
+      from touched where status = 'done' and (type = 'movie' or (type = 'book' and meta ->> 'format' = 'audiobook'))
+    union all
+    select case when t.type = 'anime' then 'anime' else 'tv' end, t.title || ' · Season ' || s.key, tracker_ts(s.value ->> 'done')
+      from touched t
+      cross join lateral jsonb_each(case when jsonb_typeof(t.meta -> 'seasons') = 'object' then t.meta -> 'seasons' else '{}' end) s
+     where t.type in ('show', 'anime') and s.key ~ '^[1-9][0-9]{0,3}$' and jsonb_typeof(s.value) = 'object'
+  ), latest as (
+    select * from won where done > since - interval '3 days' order by done desc limit 20
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('kind', kind, 'title', title) order by done desc), '[]') into out from latest;
+  return jsonb_build_object('at', now(), 'items', out);
+end $$;
+
+revoke all on function public.tracker_notify_key(), public.tracker_notify_forget(text), public.tracker_finished(text, timestamptz)
+  from public, anon, authenticated;
+grant execute on function public.tracker_notify_key() to authenticated;
+-- These two check the key themselves.
+grant execute on function public.tracker_notify_forget(text), public.tracker_finished(text, timestamptz) to anon, authenticated;
 -- End of the tracker block.
 
 -- ---------- Once: a season that was its own item goes inside its show ----------
